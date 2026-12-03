@@ -2,6 +2,8 @@
 // Host only explicitly registered local entry points. Adapters own all equipment I/O.
 const {WebContentsView}=require('electron');
 const path=require('node:path');
+const {pathToFileURL}=require('node:url');
+const {allowNavigation}=require('./navigation-policy.cjs');
 class ModuleHost {
  constructor(window,registry){this.window=window;this.registry=registry;this.entries=new Map();this.closed=false;}
  async mount(id){
@@ -11,7 +13,12 @@ class ModuleHost {
   const view=new WebContentsView({webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,partition:'persist:suite-'+id,...(spec.preload?{preload:spec.preload}:{})}});
   const wc=view.webContents;const entry={view,adapter:null,visible:false,ready:false,failed:false,chain:Promise.resolve()};
   this.entries.set(id,entry);view.setVisible(false);this.window.contentView.addChildView(view);
-  wc.setWindowOpenHandler(()=>({action:'deny'}));wc.on('will-navigate',e=>e.preventDefault());wc.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
+  wc.setWindowOpenHandler(()=>({action:'deny'}));const permit=(url,main)=>allowNavigation({id,url,main,local:pathToFileURL(path.resolve(spec.entry)).href,verifiedOrigin:()=>entry.adapter?.verifiedOrigin?.()});
+  wc.on('will-navigate',(e,url)=>{if(!permit(url,true))e.preventDefault()});
+  wc.on('will-frame-navigate',(e,details)=>{const d=typeof details==='object'?details:e;if(!permit(d.url,d.isMainFrame===true))e.preventDefault()});
+  wc.on('will-redirect',(e,url,_inPlace,isMainFrame)=>{if(!permit(url,isMainFrame===true))e.preventDefault()});
+  wc.session.on('will-download',e=>e.preventDefault());
+  wc.session.setPermissionCheckHandler(()=>false);wc.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
   wc.on('render-process-gone',()=>{entry.failed=true;void this.hide(id,'renderer-crash').catch(()=>{});});
   try{entry.adapter=await spec.create({id,webContents:wc});await entry.adapter.mount(view);await wc.loadFile(path.resolve(spec.entry));entry.ready=true;return entry;}
   catch(error){await this.remove(id);throw error;}
