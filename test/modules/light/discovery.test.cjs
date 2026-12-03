@@ -19,3 +19,14 @@ test('cancellation closes socket and deduplicates replies',async()=>{
  socket.emit('message',reply,{address:'192.168.1.5'});socket.emit('message',reply,{address:'192.168.1.5'});
  controller.abort();assert.equal((await pending).length,1);assert.equal(closed,1);
 });
+
+const {rememberedTargets}=require('../../../src/modules/light/discovery.cjs');
+test('remembered hostname resolves IPv4 and local alias without granting trust',async()=>{
+ const names=[];const result=await rememberedTargets('https://lighting:47832',{lookup:async n=>{names.push(n);return [{address:'192.168.1.20'},{address:'::1'}];}});
+ assert.deepEqual(names,['lighting','lighting.local']);assert.deepEqual(result,['192.168.1.20']);
+});
+test('remembered lookup times out and respects cancellation',async()=>{
+ const lookup=()=>new Promise(()=>{});
+ assert.deepEqual(await rememberedTargets('https://lighting:47832',{lookup,timeout:5}),[]);
+ const controller=new AbortController();const pending=rememberedTargets('https://lighting:47832',{lookup,signal:controller.signal});controller.abort();assert.deepEqual(await pending,[]);
+});
