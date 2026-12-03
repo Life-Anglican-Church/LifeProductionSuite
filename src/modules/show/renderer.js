@@ -21,7 +21,7 @@ async function send(route,item){
  const expected=snapshot.fingerprint;
  try{
   if(item){const detail=await read('/v1/playlist/'+item.playlist);const match=arr(detail?.items).find(x=>id(x)?.index===item.index);if(!match||match.is_hidden||uid(match)!==item.uuid){notice('Playlist changed; refresh and review.');return;}}
-  const result=await api.command(route,expected);notice(result?.[0]>=200&&result[0]<300?'Command accepted; confirm output.':result?.[1]||'Command denied');
+  const result=await api.command(route,expected,item);notice(result?.[0]>=200&&result[0]<300?'Command accepted; confirm output.':result?.[1]||'Command denied');
  }catch{notice('Command unavailable; check output.');await api.disarm();}
  finally{busy=false;controls();void refresh();}
 }
