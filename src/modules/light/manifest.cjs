@@ -3,7 +3,7 @@ const path=require('node:path');
 const {createGate}=require('./gate.cjs');
 const {createConnection}=require('./connection.cjs');
 const {createVault}=require('./vault.cjs');
-const {discover}=require('./discovery.cjs');
+const {discover,broadcastTargets,rememberedTargets}=require('./discovery.cjs');
 const {matchesPin}=require('./security.cjs');
 const {observationRequest}=require('./observation.cjs');
 const {playbackRequest}=require('./playback.cjs');
@@ -41,7 +41,7 @@ function create({webContents:wc}){
  const localUrl=require('node:url').pathToFileURL(entry).href;
  callback({cancel:details.url!==localUrl&&details.url!==require('node:url').pathToFileURL(path.join(__dirname,'renderer.js')).href&&!(host&&verifiedOrigin()===host.origin&&(observationRequest(details,host.origin)||playbackRequest(details,host.origin,gate.armed)))});
  });
- register('discover',async()=>{scan?.abort();const controller=new AbortController();scan=controller;return discover({signal:controller.signal});});
+ register('discover',async()=>{scan?.abort();const controller=new AbortController();scan=controller;const remembered=await rememberedTargets(vault.identity()?.origin,{signal:controller.signal});return discover({signal:controller.signal,targets:[...new Set([...broadcastTargets(),...remembered])]});});
  register('remembered',()=>vault.identity());
  register('connect',async address=>{if(activating||remote)throw Error('Activation in progress');const epoch=gate.epoch;const host=await connection.connect(address);if(!gate.visible||epoch!==gate.epoch)throw Error('Connection cancelled');return host;});
  // Explicit activation; connection-only fallback remains the default.
