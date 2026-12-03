@@ -1,10 +1,12 @@
 'use strict';
 const api=window.lifeShow,$=id=>document.getElementById(id);
-let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false;
+let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null;
 const arr=x=>Array.isArray(x)?x:[],id=x=>x?.id??x,uid=x=>id(x)?.uuid??'',name=x=>id(x)?.name??'',safe=x=>typeof x==='string'&&/^[a-z0-9-]+$/i.test(x);
 const notice=x=>$('notice').textContent=x;
 const live=()=>state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$('pairing').hidden;
 function controls(){
+ const {active,cursor}=core();
+ document.querySelectorAll('.slide').forEach(b=>{const same=!!slideSelection&&uid(active.playlist)===slideSelection.playlist&&uid(active.playlist_item||active.item)===slideSelection.item&&uid(cursor.presentation_id)===slideSelection.target;b.dataset.locked=String(!same||b.dataset.safeSlide!=='true');b.classList.toggle('active',same&&Number(b.dataset.index)===cursor.index);});
  $('status').textContent=!state.visible?'Suspended':!state.connected?'Connecting':state.armed?'Live control':'Monitor';
  $('arm').textContent=state.armed?'Switch to monitor':'Enable live';
  $('arm').classList.toggle('live',!!state.armed);$('arm').disabled=!state.visible||busy||(!state.connected&&!state.armed);
@@ -64,7 +66,7 @@ async function refresh(){
  }catch{if(valid())notice('Observation unavailable; retrying.');}finally{refreshing=false;controls();if(refreshQueued){refreshQueued=false;void refresh();}}
 }
 async function showSlides(item,playlist,g){
- const selection=++slideGeneration;const panel=$('slides');panel.replaceChildren();panel.className='stack';
+ const selection=++slideGeneration;slideSelection=null;const panel=$('slides');panel.replaceChildren();panel.className='stack';
  const {active,cursor}=core(),target=item.presentation_info?.presentation_uuid||item.target_uuid||uid(item);
  if(!safe(target)||item.type!=='presentation')return;
  const activeItem=active.playlist_item||active.item;
@@ -77,14 +79,15 @@ async function showSlides(item,playlist,g){
  const verified=ordered.length>0&&ordered.every(Boolean);
  const master=!info.arrangement_uuid&&!info.arrangement_name||String(info.arrangement_name).toLowerCase()==='master';
  const slides=(verified?ordered:groups).flatMap(x=>arr(x.slides));
+ slideSelection={playlist,item:uid(item),target};
  for(const [index,slide] of slides.entries()){
   const b=button(slide.text||slide.label||'Slide '+(index+1),'/v1/presentation/active/'+index+'/trigger',!isActive||!(verified||master)||slide.enabled===false,{presentationId:target,arrangementId:info.arrangement_uuid,arrangementName:info.arrangement_name,slideText:slide.text??''});
-  b.classList.add('slide');if(isActive&&index===cursor.index)b.classList.add('active');panel.append(b);
+  b.classList.add('slide');b.dataset.index=String(index);b.dataset.safeSlide=String((verified||master)&&slide.enabled!==false);panel.append(b);
   if(index<24){void api.observe('/v1/presentation/'+target+'/thumbnail/'+index).then(r=>{if(selection!==slideGeneration||g!==generation||!b.isConnected||r?.[0]!==200||!/^data:image\/(?:png|jpeg);base64,/.test(r[1]))return;const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=r[1];b.prepend(img);}).catch(()=>{});}
  }
- if(!slides.length)panel.textContent='No slides available.';
+ if(!slides.length)panel.textContent='No slides available.';controls();
 }
-api.onState(s=>{state=s;if(!s.visible||!s.connected){snapshot=null;generation++;$('stage-image').hidden=true;}controls();});
+api.onState(s=>{state=s;if(!s.visible||!s.connected){snapshot=null;generation++;slideSelection=null;$('slides').replaceChildren();$('stage-image').hidden=true;$('current-image').hidden=true;}controls();});
 api.onSnapshot(s=>{snapshot=s;controls();if(tab==='remote'){const {slide}=core();$('current').textContent=slide.current?.text||'';$('next').textContent=slide.next?.text||'';}});
 api.onNotice(notice);api.onLogo(e=>notice(e.message));
 api.onStage(e=>{if(e.kind==='frame'){$('stage-image').src=e.message;$('stage-image').hidden=false;}else{$('preview-status').textContent=e.message;if(e.kind!=='waiting')$('stage-image').hidden=true;}});
@@ -95,7 +98,7 @@ $('forget').onclick=async()=>{if(await api.forget()===true){$('pair').reset();no
 $('logo').onclick=async()=>{if(!live())return;busy=true;controls();try{if(await api.logo(snapshot.fingerprint)!==true)notice('Logo command denied');}catch{notice('Logo command unavailable');}finally{busy=false;controls();}};
 $('preview').onclick=async()=>{if(await api.stage($('stage-layout').value)!==true)notice('Stage preview unavailable');};
 $('preview-stop').onclick=async()=>{await api.closeStage();$('stage-image').hidden=true;};
-$('playlist-picker').onchange=e=>{selected=e.target.value;generation++;$('slides').replaceChildren();void refresh();};
+$('playlist-picker').onchange=e=>{selected=e.target.value;generation++;slideSelection=null;$('slides').replaceChildren();void refresh();};
 document.querySelectorAll('#remote [data-command]').forEach(b=>b.onclick=()=>send(b.dataset.command));
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;generation++;for(const x of document.querySelectorAll('main>section'))x.hidden=x.id!==tab;for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('active',x===b);if(tab!=='remote')void api.closeStage();void refresh();});
 api.status().then(s=>{state=s.state;config=s.config;if(config){for(const k of ['address','remotePort','stagePort'])$('pair').elements[k].value=config[k]??'';}else $('pairing').hidden=false;controls();});
