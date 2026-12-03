@@ -1,10 +1,17 @@
 'use strict';
-const {app,BrowserWindow,ipcMain}=require('electron');const path=require('node:path');const fs=require('node:fs');const {normalize}=require('./layout.cjs');
+const {app,BrowserWindow,ipcMain}=require('electron');const path=require('node:path');const fs=require('node:fs');const {normalize}=require('./layout.cjs');const {normalizePresets,builtins,validName}=require('./presets.cjs');
 if(!app.requestSingleInstanceLock())app.quit();else{
  let win,file;
  function read(){try{return normalize(JSON.parse(fs.readFileSync(file,'utf8')))}catch{return normalize()}}
  function check(e){if(e.sender!==win?.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Invalid workspace sender')}
- app.whenReady().then(()=>{file=path.join(app.getPath('userData'),'workspace.json');win=new BrowserWindow({width:1440,height:900,minWidth:760,minHeight:500,title:'Life Production Suite',backgroundColor:'#151820',webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false));ipcMain.handle('workspace:load',e=>{check(e);return read()});ipcMain.handle('workspace:save',(e,value)=>{check(e);const layout=normalize(value);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(layout));fs.renameSync(file+'.tmp',file);return layout});win.loadFile(path.join(__dirname,'index.html'));});
+ app.whenReady().then(()=>{file=path.join(app.getPath('userData'),'workspace.json');win=new BrowserWindow({width:1440,height:900,minWidth:760,minHeight:500,title:'Life Production Suite',backgroundColor:'#151820',webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());win.webContents.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false));ipcMain.handle('workspace:load',e=>{check(e);return read()});ipcMain.handle('workspace:save',(e,value)=>{check(e);const layout=normalize(value);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(layout));fs.renameSync(file+'.tmp',file);return layout});const presetsFile=path.join(app.getPath('userData'),'presets.json');
+ function readPresets(){try{return normalizePresets(JSON.parse(fs.readFileSync(presetsFile,'utf8')))}catch{return normalizePresets(null)}}
+ function writePresets(p){fs.mkdirSync(path.dirname(presetsFile),{recursive:true});fs.writeFileSync(presetsFile+'.tmp',JSON.stringify(p));fs.renameSync(presetsFile+'.tmp',presetsFile)}
+ function list(){return {builtins,custom:readPresets()}}
+ ipcMain.handle('presets:list',e=>{check(e);return list()});
+ ipcMain.handle('presets:save',(e,name,layout)=>{check(e);if(!validName(name)||Object.hasOwn(builtins,name))throw Error('Invalid or reserved preset name');const p=readPresets();if(!Object.hasOwn(p,name)&&Object.keys(p).length>=30)throw Error('Preset limit reached');p[name]=normalize(layout);writePresets(p);return list()});
+ ipcMain.handle('presets:delete',(e,name)=>{check(e);if(!validName(name))throw Error('Invalid name');const p=readPresets();delete p[name];writePresets(p);return list()});
+ win.loadFile(path.join(__dirname,'index.html'));});
  app.on('second-instance',()=>{if(win&&!win.isDestroyed()){if(win.isMinimized())win.restore();win.focus();}});
  app.on('window-all-closed',()=>app.quit());
 }
