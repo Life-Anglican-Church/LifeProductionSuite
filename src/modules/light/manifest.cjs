@@ -11,7 +11,7 @@ function create({webContents:wc}){
  const {app,ipcMain,dialog,safeStorage}=require('electron');
  const gate=createGate(),session=wc.session,handlers=[];
  const vault=createVault({directory:path.join(app.getPath('userData'),'modules','light'),safeStorage});
- let scan=null,view=null,remote=false;
+ let scan=null,view=null,remote=false,activating=false;
  const verifiedOrigin=()=>remote&&gate.visible?connection.current?.origin??null:null;
  const connection=createConnection({vault,approve:async info=>{
  const result=await dialog.showMessageBox({type:'warning',title:'Verify lighting host',message:'Compare this fingerprint with the lighting host settings.',detail:info.origin+'\n'+info.fingerprint,buttons:['Cancel','Trust matching certificate'],defaultId:0,cancelId:0});
@@ -26,14 +26,15 @@ function create({webContents:wc}){
  }
  async function local(){if(!wc.isDestroyed())await wc.loadFile(entry);}
  function disarm(){remote=false;gate.disarm();scan?.abort();connection.cancel();}
+ function verifyCertificate(request,callback){
+ const host=connection.current;
+ callback(host&&request.hostname===new URL(host.origin).hostname.replace(/^\[|\]$/g,'')&&matchesPin(request.certificate.data,host.fingerprint)?0:-2);
+ }
  return {
  verifiedOrigin,
  async mount(v){
  view=v;
- session.setCertificateVerifyProc((request,callback)=>{
- const host=connection.current;
- callback(host&&request.hostname===new URL(host.origin).hostname.replace(/^\[|\]$/g,'')&&matchesPin(request.certificate.data,host.fingerprint)?0:-2);
- });
+ session.setCertificateVerifyProc(verifyCertificate);
  session.webRequest.onBeforeRequest((details,callback)=>{
  const host=connection.current;
  const localUrl=require('node:url').pathToFileURL(entry).href;
@@ -41,17 +42,23 @@ function create({webContents:wc}){
  });
  register('discover',async()=>{scan?.abort();const controller=new AbortController();scan=controller;return discover({signal:controller.signal});});
  register('remembered',()=>vault.identity());
- register('connect',async address=>{const epoch=gate.epoch;const host=await connection.connect(address);if(!gate.visible||epoch!==gate.epoch)throw Error('Connection cancelled');return host;});
+ register('connect',async address=>{if(activating||remote)throw Error('Activation in progress');const epoch=gate.epoch;const host=await connection.connect(address);if(!gate.visible||epoch!==gate.epoch)throw Error('Connection cancelled');return host;});
  // Explicit activation; connection-only fallback remains the default.
  register('activate',async()=>{
+ if(activating||remote||connection.busy)return false;
+ activating=true;
+ try{
  const host=connection.current,epoch=gate.epoch;
  if(!host||!gate.visible)throw Error('Verify a host first');
  const answer=await dialog.showMessageBox({type:'warning',message:'Open lighting observation?',detail:'Read-only integration. Host login is permitted; lighting commands are blocked.',buttons:['Cancel','Open observation'],defaultId:0,cancelId:0});
  if(answer.response!==1||epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
  await session.closeAllConnections();
+ // Reinstall the verifier to invalidate cached certificate decisions.
+ session.setCertificateVerifyProc(verifyCertificate);
  if(epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
  remote=true;
  try{await wc.loadURL(host.origin+'/');return verifiedOrigin()===host.origin;}catch{disarm();await local();return false;}
+ }finally{activating=false;}
  });
  register('status',()=>({host:connection.current,armed:gate.armed,remoteEnabled:true}));
  },
