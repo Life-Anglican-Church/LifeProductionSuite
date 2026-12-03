@@ -22,7 +22,7 @@ class SwitchEngine {
   this.release=(async()=>{await previous;const target=this.uncertain||(release&&host&&token?{host,token,id}:null);if(!target)return;
    // Wait for an in-flight arm/command before releasing its session.
    if(pending)await pending.catch(()=>{});
-   try{await this.request(target.host,target.token,target.id,'disarm',{});this.uncertain=null;this.message='';}catch{this.uncertain=target;this.message='Remote disarm unconfirmed. Check booth.';this.emit();}
+   try{const reply=await this.request(target.host,target.token,target.id,'disarm',{});if(reply?.ok!==true)throw Error('Release not acknowledged');this.uncertain=null;this.message='';}catch{this.uncertain=target;this.message='Remote disarm unconfirmed. Check booth.';this.emit();}
   })();
   try{await this.release;}finally{this.releasing--;this.emit();}
  }
@@ -35,8 +35,8 @@ class SwitchEngine {
   try{
    const reply=await task;if(epoch!==this.epoch||!this.active)return;
    const s=reply.state;
-   if(s&&(!Array.isArray(s.inputs)||s.inputs.some(i=>!i||!Number.isInteger(i.id)||typeof i.name!=='string')||!Number.isInteger(s.preview)||!Number.isInteger(s.program)||typeof s.dsk!=='boolean'))throw Error('Invalid booth state');
-   this.state=s||null;this.busy=!!reply.busy;this.simulator=!!reply.simulator;
+   if(s&&(!Array.isArray(s.inputs)||s.inputs.some(i=>!i||!Number.isInteger(i.id)||typeof i.name!=='string')||!Number.isInteger(s.preview)||!Number.isInteger(s.program)||typeof s.dsk!=='boolean'||typeof s.transitioning!=='boolean'))throw Error('Invalid booth state');
+   this.state=s?{inputs:s.inputs.map(i=>({id:i.id,name:i.name.slice(0,120)})),preview:s.preview,program:s.program,dsk:s.dsk,transitioning:s.transitioning}:null;this.busy=!!reply.busy;this.simulator=!!reply.simulator;
    if(this.armed&&(!s||!reply.armed)){this.message='Live control ended';await this.disarm();}
   }catch{if(epoch===this.epoch){this.message='Booth unavailable';await this.disarm();}}
   finally{if(this.poll===task)this.poll=null;this.emit();}
@@ -51,7 +51,7 @@ class SwitchEngine {
   if(!body)return false;
   const epoch=++this.epoch,id=this.session,host=this.host,token=this.token;
   const task=Promise.resolve().then(()=>this.request(host,token,id,action,body));this.pending=task;this.emit();
-  try{await task;if(epoch!==this.epoch||!this.active)return false;
+  try{const reply=await task;if(reply?.ok!==true)throw Error('Command not acknowledged');if(epoch!==this.epoch||!this.active)return false;
    if(action==='arm')this.armed=true;this.state=null;this.message='';return true;
   }catch{if(epoch===this.epoch){this.message='Command unconfirmed. Check booth.';await this.disarm();}return false;}
   finally{if(this.pending===task)this.pending=null;this.emit();void this.refresh();}
