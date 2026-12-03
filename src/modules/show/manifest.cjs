@@ -31,7 +31,7 @@ function create({id,webContents},deps={}){
  return {
   async mount(){
    if(disposed||mounted)return;mounted=true;
-   try{config=await store.load();controller.configure(config);}catch{emit('notice','Saved pairing unavailable');}
+   try{config=await store.load();if(disposed){config=null;return;}controller.configure(config);}catch{config=null;if(disposed)return;emit('notice','Saved pairing unavailable');}
    handle('status',()=>({state:controller.state(),config:publicConfig()}));
    handle('pair',async(value)=>{
     if(!visible||pairing)return {error:'Pairing unavailable'};
@@ -39,7 +39,7 @@ function create({id,webContents},deps={}){
     try{await store.save(next);if(disposed)return {error:'Module disposed'};config=next;controller.configure(config);if(visible)await poll();return {config:publicConfig()};}
     catch{if(!disposed)controller.configure(config);return {error:'Pairing could not be saved'};}finally{pairing=false;}
    });
-   handle('forget',async()=>{if(!visible||pairing)return false;revision++;controller.configure(null);stopSockets();config=null;await store.clear();return true;});
+   handle('forget',async()=>{if(!visible||pairing)return false;pairing=true;revision++;controller.configure(null);stopSockets();config=null;try{await store.clear();return true;}catch{emit('notice','Saved pairing could not be removed; retry before closing.');return false;}finally{pairing=false;}});
    handle('arm',()=>!pairing&&!operation&&controller.arm());
    handle('disarm',()=>{controller.disarm();logoCancel?.();logoCancel=null;return true;});
    handle('observe',route=>controller.observe(route));
@@ -54,7 +54,7 @@ function create({id,webContents},deps={}){
     }finally{if(!logoCancel&&operation===lock)operation=null;}
    });
    handle('stage',layout=>{
-    if(!visible||!config?.stagePassword)return false;
+    if(!visible||pairing||!config?.stagePassword)return false;
     stageCancel?.();stageCancel=null;
     stageCancel=session({address:config.address,port:config.stagePort,password:config.stagePassword,mode:'stage',layout,createSocket:socketFactory,onEvent:(kind,message)=>{if(visible)emit('stage',{kind,message});}});
     return true;
