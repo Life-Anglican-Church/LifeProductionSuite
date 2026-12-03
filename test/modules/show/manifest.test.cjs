@@ -3,7 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {pathToFileURL}=require('node:url');
 const {create,entry}=require('../../../src/modules/show/manifest.cjs');
-function fixture(){
+function fixture(overrides={}){
  const handlers=new Map(),events=[],calls=[];
  const mainFrame={url:pathToFileURL(entry).href};
  const webContents={mainFrame,isDestroyed:()=>false,send:(...args)=>events.push(args)};
@@ -11,7 +11,7 @@ function fixture(){
  const config={address:'http://127.0.0.1:50001',remotePort:50002,stagePort:50003,remotePassword:'secret',stagePassword:'secret2'};
  const store={load:async()=>config,save:async()=>{},clear:async()=>{}};
  const transport=async(address,route,options)=>{calls.push({route,options});return [200,JSON.stringify(route==='/version'?{api_version:1}:{})];};
- const adapter=create({id:'show',webContents},{electron,store,transport});
+ const adapter=create({id:'show',webContents},{electron,store,transport,...overrides});
  const invoke=(name,...args)=>handlers.get('suite:show:'+name)({sender:webContents,senderFrame:mainFrame},...args);
  return {adapter,handlers,events,calls,invoke,webContents,mainFrame};
 }
@@ -39,5 +39,36 @@ test('resume observes without arming; suspension denies production commands',asy
   assert.equal((await f.invoke('command','/v1/trigger/next','bad'))[0],0);
   await f.adapter.resume();assert.equal((await f.invoke('status')).state.armed,false);
   assert.equal(f.calls.some(x=>x.options.allowCommand),false);
+ }finally{await f.adapter.dispose();}
+});
+
+test('dispose during asynchronous mount never registers late IPC handlers',async()=>{
+ let release;
+ const f=fixture({store:{load:()=>new Promise(r=>release=r)}});
+ const mounting=f.adapter.mount();
+ await f.adapter.dispose();release(null);await mounting;
+ assert.equal(f.handlers.size,0);
+});
+test('forget blocks concurrent pairing and preview while deleting credentials',async()=>{
+ let release;
+ const config={address:'http://127.0.0.1:50001',remotePort:50002,stagePort:50003,remotePassword:'secret',stagePassword:'secret2'};
+ const f=fixture({store:{load:async()=>config,clear:()=>new Promise(r=>release=r),save:async()=>assert.fail('Unexpected save')}});
+ try{
+  await f.adapter.mount();await f.adapter.resume();
+  const deleting=f.invoke('forget');
+  assert.equal((await f.invoke('pair',config)).error,'Pairing unavailable');
+  assert.equal(await f.invoke('stage','Preview'),false);
+  assert.equal(await f.invoke('arm'),false);
+  release();assert.equal(await deleting,true);
+  assert.equal((await f.invoke('status')).config,null);
+ }finally{release?.();await f.adapter.dispose();}
+});
+test('failed deletion leaves adapter disconnected and reports failure',async()=>{
+ const f=fixture({store:{load:async()=>null,clear:async()=>{throw Error('Disk error');}}});
+ try{
+  await f.adapter.mount();await f.adapter.resume();
+  assert.equal(await f.invoke('forget'),false);
+  assert.equal((await f.invoke('status')).state.configured,false);
+  assert(f.events.some(([channel,message])=>channel==='suite:show:notice'&&message.includes('could not be removed')));
  }finally{await f.adapter.dispose();}
 });
