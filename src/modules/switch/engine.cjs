@@ -5,29 +5,31 @@ class SwitchEngine {
  constructor(request,publish=()=>{}) {
   this.request=request;this.publish=publish;this.host='';this.token='';this.session=randomUUID();
   this.active=false;this.armed=false;this.state=null;this.busy=false;this.simulator=false;
-  this.message='';this.pending=null;this.poll=null;this.release=Promise.resolve();this.timer=null;this.epoch=0;
+  this.message='';this.pending=null;this.poll=null;this.release=Promise.resolve();this.timer=null;this.epoch=0;this.releasing=0;this.pairing=false;this.uncertain=null;
  }
- snapshot(){return {host:this.host,paired:!!(this.host&&this.token),active:this.active,armed:this.armed,state:this.state,busy:this.busy,simulator:this.simulator,waiting:!!this.pending||this.busy,message:this.message};}
+ snapshot(){return {host:this.host,paired:!!(this.host&&this.token),active:this.active,armed:this.armed,state:this.state,busy:this.busy,simulator:this.simulator,waiting:!!this.pending||this.busy||!!this.releasing||this.pairing||!!this.uncertain,message:this.message};}
  emit(){this.publish(this.snapshot());}
  async pair(host,token){
   if(typeof host!=='string'||typeof token!=='string'||!isIPv4(host.trim())||!/^[a-f0-9]{32}$/i.test(token.trim()))throw Error('Invalid pairing details');
-  await this.disarm();this.host=host.trim();this.token=token.trim().toLowerCase();this.state=null;this.message='';this.emit();await this.refresh();
+  if(this.pairing)throw Error('Pairing already in progress');this.pairing=true;
+  try{await this.disarm();if(this.uncertain)throw Error('Previous session release unconfirmed');this.host=host.trim();this.token=token.trim().toLowerCase();this.state=null;this.message='';}finally{this.pairing=false;this.emit();}await this.refresh();
  }
  async disarm(){
   const host=this.host,token=this.token,id=this.session,pending=this.pending,release=this.armed||!!pending;
+  this.releasing++;
   this.epoch++;this.session=randomUUID();this.armed=false;this.state=null;this.pending=null;this.emit();
   const previous=this.release;
-  this.release=(async()=>{await previous;if(!release||!host||!token)return;
+  this.release=(async()=>{await previous;const target=this.uncertain||(release&&host&&token?{host,token,id}:null);if(!target)return;
    // Wait for an in-flight arm/command before releasing its session.
    if(pending)await pending.catch(()=>{});
-   try{await this.request(host,token,id,'disarm',{});}catch{this.message='Remote disarm unconfirmed. Check booth.';this.emit();}
+   try{await this.request(target.host,target.token,target.id,'disarm',{});this.uncertain=null;}catch{this.uncertain=target;this.message='Remote disarm unconfirmed. Check booth.';this.emit();}
   })();
-  await this.release;
+  try{await this.release;}finally{this.releasing--;this.emit();}
  }
  async resume(){if(this.active)return;await this.release;this.active=true;this.timer=setInterval(()=>void this.refresh(),850);void this.refresh();}
  async suspend(){this.active=false;clearInterval(this.timer);this.timer=null;await this.disarm();}
  async refresh(){
-  if(!this.active||!this.host||!this.token||this.poll||this.pending)return;
+  if(!this.active||!this.host||!this.token||this.poll||this.pending||this.releasing||this.pairing)return;
   const epoch=this.epoch,id=this.session;
   const task=Promise.resolve().then(()=>this.request(this.host,this.token,id,'state'));this.poll=task;
   try{
@@ -40,7 +42,7 @@ class SwitchEngine {
   finally{if(this.poll===task)this.poll=null;this.emit();}
  }
  async command(action,source){
-  if(!this.active||!this.state||this.busy||this.pending||(!this.armed&&action!=='arm'))return false;
+  if(!this.active||!this.state||this.busy||this.pending||this.releasing||this.pairing||this.uncertain||(!this.armed&&action!=='arm'))return false;
   let body;const s=this.state;
   if(action==='arm'&&!this.armed)body={};
   if(action==='preview'&&Number.isInteger(source)&&s.inputs.some(i=>i.id===source))body={source};
