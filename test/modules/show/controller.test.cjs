@@ -7,6 +7,7 @@ function setup(){
  const c=createController({now:()=>time,transport:async(address,route,opts)=>{
  calls.push({route,opts});
  if(fail)return [0,'offline'];
+ if(route==='/version')return [200,'{"api_version":1}'];
  if(route==='/v1/trigger/next'){slide++;return [200,'{}'];}
  return [200,JSON.stringify({slide})];
  }});
