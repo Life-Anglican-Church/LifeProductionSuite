@@ -82,3 +82,23 @@ test('direct slide rejects mismatched presentation or text',async()=>{
  assert.equal(calls.some(x=>x.opts.allowCommand),false);
  assert.equal((await c.command(route,c.fingerprint(),{presentationId:'p-a',slideText:'Expected'}))[0],200);
 });
+
+test('prop commands require a matching freshly observed activation state',async()=>{
+ let active=false;const calls=[];
+ const c=createController({transport:async(a,route,opts)=>{
+  calls.push({route,opts});
+  if(route==='/version')return [200,'{"api_version":1}'];
+  if(route==='/v1/props')return [200,JSON.stringify([{id:{uuid:'prop-a'},is_active:active}])];
+  if(route==='/v1/prop/prop-a/trigger')active=true;
+  if(route==='/v1/prop/prop-a/clear')active=false;
+  return [200,'{}'];
+ }});
+ c.configure({address:'http://localhost'});c.resume();await c.poll();c.arm();
+ assert.equal((await c.command('/v1/prop/prop-a/clear',c.fingerprint()))[0],0);
+ assert.equal((await c.command('/v1/prop/missing/trigger',c.fingerprint()))[0],0);
+ assert.equal(calls.some(x=>x.opts.allowCommand),false);
+ assert.equal((await c.command('/v1/prop/prop-a/trigger',c.fingerprint()))[0],200);
+ assert.equal((await c.command('/v1/prop/prop-a/trigger',c.fingerprint()))[0],0);
+ assert.equal((await c.command('/v1/prop/prop-a/clear',c.fingerprint()))[0],200);
+ assert.equal(calls.filter(x=>x.opts.allowCommand).length,2);
+});
