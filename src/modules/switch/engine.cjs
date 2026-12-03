@@ -1,0 +1,58 @@
+'use strict';
+const {randomUUID}=require('node:crypto');
+const {isIPv4}=require('node:net');
+class SwitchEngine {
+ constructor(request,publish=()=>{}) {
+  this.request=request;this.publish=publish;this.host='';this.token='';this.session=randomUUID();
+  this.active=false;this.armed=false;this.state=null;this.busy=false;this.simulator=false;
+  this.message='';this.pending=null;this.poll=null;this.release=Promise.resolve();this.timer=null;this.epoch=0;
+ }
+ snapshot(){return {host:this.host,paired:!!(this.host&&this.token),active:this.active,armed:this.armed,state:this.state,busy:this.busy,simulator:this.simulator,waiting:!!this.pending||this.busy,message:this.message};}
+ emit(){this.publish(this.snapshot());}
+ async pair(host,token){
+  if(typeof host!=='string'||typeof token!=='string'||!isIPv4(host.trim())||!/^[a-f0-9]{32}$/i.test(token.trim()))throw Error('Invalid pairing details');
+  await this.disarm();this.host=host.trim();this.token=token.trim().toLowerCase();this.state=null;this.message='';this.emit();await this.refresh();
+ }
+ async disarm(){
+  const host=this.host,token=this.token,id=this.session,pending=this.pending,release=this.armed||!!pending;
+  this.epoch++;this.session=randomUUID();this.armed=false;this.state=null;this.pending=null;this.emit();
+  const previous=this.release;
+  this.release=(async()=>{await previous;if(!release||!host||!token)return;
+   // Wait for an in-flight arm/command before releasing its session.
+   if(pending)await pending.catch(()=>{});
+   try{await this.request(host,token,id,'disarm',{});}catch{this.message='Remote disarm unconfirmed. Check booth.';this.emit();}
+  })();
+  await this.release;
+ }
+ async resume(){if(this.active)return;await this.release;this.active=true;this.timer=setInterval(()=>void this.refresh(),850);void this.refresh();}
+ async suspend(){this.active=false;clearInterval(this.timer);this.timer=null;await this.disarm();}
+ async refresh(){
+  if(!this.active||!this.host||!this.token||this.poll||this.pending)return;
+  const epoch=this.epoch,id=this.session;
+  const task=Promise.resolve().then(()=>this.request(this.host,this.token,id,'state'));this.poll=task;
+  try{
+   const reply=await task;if(epoch!==this.epoch||!this.active)return;
+   const s=reply.state;
+   if(s&&(!Array.isArray(s.inputs)||!Number.isInteger(s.preview)||!Number.isInteger(s.program)||typeof s.dsk!=='boolean'))throw Error('Invalid booth state');
+   this.state=s||null;this.busy=!!reply.busy;this.simulator=!!reply.simulator;
+   if(this.armed&&(!s||!reply.armed)){this.message='Live control ended';await this.disarm();}
+  }catch{if(epoch===this.epoch){this.message='Booth unavailable';await this.disarm();}}
+  finally{if(this.poll===task)this.poll=null;this.emit();}
+ }
+ async command(action,source){
+  if(!this.active||!this.state||this.busy||this.pending||(!this.armed&&action!=='arm'))return false;
+  let body;const s=this.state;
+  if(action==='arm'&&!this.armed)body={};
+  if(action==='preview'&&Number.isInteger(source)&&s.inputs.some(i=>i.id===source))body={source};
+  if(action==='dsk')body={onAir:!s.dsk};
+  if((action==='cut'||action==='auto')&&!s.transitioning)body={preview:s.preview,program:s.program};
+  if(!body)return false;
+  const epoch=++this.epoch,id=this.session,host=this.host,token=this.token;
+  const task=Promise.resolve().then(()=>this.request(host,token,id,action,body));this.pending=task;this.emit();
+  try{await task;if(epoch!==this.epoch||!this.active)return false;
+   if(action==='arm')this.armed=true;this.state=null;this.message='';return true;
+  }catch{if(epoch===this.epoch){this.message='Command unconfirmed. Check booth.';await this.disarm();}return false;}
+  finally{if(this.pending===task)this.pending=null;this.emit();void this.refresh();}
+ }
+}
+module.exports={SwitchEngine};
