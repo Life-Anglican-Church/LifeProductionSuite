@@ -2,9 +2,9 @@
 const {request,classify}=require('./transport.cjs');
 const {validate}=require('./pairing.cjs');
 function createController({transport=request,now=Date.now,onState=()=>{}}={}){
- let config=null,visible=false,disposed=false,armed=false,epoch=0,abort=new AbortController(),snapshot=null,tail=Promise.resolve(),polling=null,verifiedEpoch=-1;
+ let config=null,visible=false,disposed=false,armed=false,epoch=0,abort=new AbortController(),snapshot=null,tail=Promise.resolve(),polling=null,verifiedEpoch=-1,executing=false;
  const paths=['/v1/playlist/active','/v1/presentation/slide_index','/v1/status/slide'];
- const state=()=>({visible,armed,connected:!!snapshot&&now()-snapshot.time<=4500,configured:!!config});
+ const state=()=>({visible,armed:armed&&!!snapshot&&now()-snapshot.time<=4500,connected:!!snapshot&&now()-snapshot.time<=4500,configured:!!config});
  function publish(){onState(state());}
  function invalidate(){epoch++;abort.abort();abort=new AbortController();armed=false;snapshot=null;polling=null;publish();}
  function configure(value){if(disposed)throw Error('Disposed');const next=value?validate(value):null;invalidate();config=next;publish();}
@@ -21,6 +21,7 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
  }
  async function poll(){
   if(!visible||disposed||!config)return null;
+  if(executing)return null;
   if(polling)return polling;
   const e=epoch,signal=abort.signal;
   const task=(async()=>{try{const next=await sample(e,signal);if(active(e)){snapshot=next;publish();return next.values;}return null;}catch{if(active(e))invalidate();return null;}})();
@@ -34,7 +35,10 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
   const e=epoch,signal=abort.signal;
   const run=async()=>{
    if(!authorized(e))return [0,'Command denied'];
+   executing=true;
    try{
+    if(polling)await polling;
+    if(!authorized(e))return [0,'Command denied'];
     const fresh=await sample(e,signal);
     if(!authorized(e)||fresh.fingerprint!==expected){if(active(e))invalidate();return [0,'Show state changed; re-arm required'];}
     const itemRoute=/^\/v1\/playlist\/([a-z0-9-]+)\/([0-9]+)\/trigger$/i.exec(route);
@@ -67,9 +71,9 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
     }
     if(!authorized(e)||signal.aborted)return [0,'Command denied'];
     const result=await transport(config.address,route,{signal,allowCommand:true});
-    if(active(e)){if(result[0]<200||result[0]>=300)invalidate();else{snapshot=null;publish();await poll();}}
+    if(active(e)){if(result[0]<200||result[0]>=300)invalidate();else{snapshot=null;publish();const next=await sample(e,signal);if(active(e)){snapshot=next;publish();}}}
     return result;
-   }catch{if(active(e))invalidate();return [0,'Command unavailable'];}
+   }catch{if(active(e))invalidate();return [0,'Command unavailable'];}finally{executing=false;}
   };
   const task=tail.then(run);tail=task.catch(()=>{});return task;
  }
