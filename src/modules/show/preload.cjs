@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('lifeShow',Object.freeze({
  arm:()=>invoke('arm'),
  disarm:()=>invoke('disarm'),
  observe:route=>invoke('observe',route),
- command:(route,fingerprint)=>invoke('command',route,fingerprint),
+ command:(route,fingerprint,target)=>invoke('command',route,fingerprint,target),
  logo:fingerprint=>invoke('logo',fingerprint),
  stage:layout=>invoke('stage',layout),
  closeStage:()=>invoke('stage-close'),
