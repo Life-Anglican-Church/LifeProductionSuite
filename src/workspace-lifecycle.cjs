@@ -1,12 +1,12 @@
 'use strict';
 function sanitize(rect,size){if(!rect||!Array.isArray(size)||size.length!==2)return null;const {x,y,width,height}=rect;if(![x,y,width,height,...size].every(Number.isFinite))return null;const [w,h]=size;const left=Math.max(0,Math.min(w,Math.floor(x))),top=Math.max(0,Math.min(h,Math.floor(y)));const right=Math.min(w,Math.floor(x+width)),bottom=Math.min(h,Math.floor(y+height));return right>left&&bottom>top?{x:left,y:top,width:right-left,height:bottom-top}:null;}
 class WorkspaceLifecycle{
- constructor(host,ids){this.host=host;this.ids=ids;this.blocks=new Set();this.rects={};this.closed=false;this.chain=Promise.resolve();}
+ constructor(host,ids){this.host=host;this.ids=ids;this.blocks=new Set();this.rects={};this.closed=false;this.chain=Promise.resolve();this.revision=0;this.pendingUpdate=null;}
  enqueue(fn){const next=this.chain.catch(()=>{}).then(fn);this.chain=next;return next;}
- update(rects,size){if(this.closed)return Promise.resolve();this.rects=Object.fromEntries(this.ids.flatMap(id=>{const r=sanitize(rects?.[id],size);return r?[[id,r]]:[]}));return this.enqueue(()=>this.reconcile());}
+ update(rects,size){if(this.closed)return Promise.resolve();this.rects=Object.fromEntries(this.ids.flatMap(id=>{const r=sanitize(rects?.[id],size);return r?[[id,r]]:[]}));this.revision++;if(!this.pendingUpdate){this.pendingUpdate=this.enqueue(async()=>{try{let revision;do{revision=this.revision;await this.reconcile();}while(revision!==this.revision&&!this.closed&&!this.blocks.size);}finally{this.pendingUpdate=null;}});}return this.pendingUpdate;}
  block(reason){this.blocks.add(reason);return this.enqueue(()=>this.host.suspendAll(reason));}
  unblock(reason){this.blocks.delete(reason);return this.enqueue(()=>this.reconcile());}
- async reconcile(){if(this.closed||this.blocks.size)return;for(const id of this.ids){if(this.closed||this.blocks.size)return;if(!this.rects[id]){await this.host.hide(id);continue;}await this.host.mount(id);if(this.closed||this.blocks.size){await this.host.hide(id,'blocked');return;}await this.host.show(id,this.rects[id]);}}
+ async reconcile(){if(this.closed||this.blocks.size)return;for(const id of this.ids){if(this.closed||this.blocks.size)return;if(!this.rects[id]){await this.host.hide(id);continue;}await this.host.mount(id);if(this.closed||this.blocks.size){await this.host.hide(id,'blocked');return;}if(!this.rects[id]){await this.host.hide(id);continue;}await this.host.show(id,this.rects[id]);if(this.closed||this.blocks.size){await this.host.hide(id,'blocked');return;}}}
  close(){if(this.closePromise)return this.closePromise;this.closed=true;this.closePromise=this.enqueue(()=>this.host.dispose());return this.closePromise;}
 }
 module.exports={WorkspaceLifecycle,sanitize};
