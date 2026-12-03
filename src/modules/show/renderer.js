@@ -1,12 +1,13 @@
 'use strict';
 const api=window.lifeShow,$=id=>document.getElementById(id);
-let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0;const thumbnailQueue=[],thumbnailCache=new Map();
+let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0,selectedScreen='';const thumbnailQueue=[],thumbnailCache=new Map();
 const arr=x=>Array.isArray(x)?x:[],id=x=>x?.id??x,uid=x=>id(x)?.uuid??'',name=x=>id(x)?.name??'',safe=x=>typeof x==='string'&&/^[a-z0-9-]+$/i.test(x);
+const sameId=(a,b)=>typeof a==='string'&&typeof b==='string'&&!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
 const notice=x=>$('notice').textContent=x;
 const live=()=>state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$('pairing').hidden;
 function controls(){
  const {active,cursor}=core();
- document.querySelectorAll('.slide').forEach(b=>{const same=!!slideSelection&&uid(active.playlist)===slideSelection.playlist&&uid(active.playlist_item||active.item)===slideSelection.item&&uid(cursor.presentation_id)===slideSelection.target;b.dataset.locked=String(!same||b.dataset.safeSlide!=='true');b.classList.toggle('active',same&&Number(b.dataset.index)===cursor.index);});
+ document.querySelectorAll('.slide').forEach(b=>{const same=!!slideSelection&&sameId(uid(active.playlist),slideSelection.playlist)&&sameId(uid(active.playlist_item||active.item),slideSelection.item)&&sameId(uid(cursor.presentation_id),slideSelection.target);b.dataset.locked=String(!same||b.dataset.safeSlide!=='true');b.classList.toggle('active',same&&Number(b.dataset.index)===cursor.index);});
  $('status').textContent=!state.visible?'Suspended':!state.connected?'Connecting':state.armed?'Live control':'Monitor';
  $('arm').textContent=state.armed?'Switch to monitor':'Enable live';
  $('arm').classList.toggle('live',!!state.armed);$('arm').disabled=!state.visible||busy||(!state.connected&&!state.armed);
@@ -22,7 +23,7 @@ async function send(route,item){
  if(!live())return;busy=true;controls();
  const expected=snapshot.fingerprint;
  try{
-  if(item?.playlist){const detail=await read('/v1/playlist/'+item.playlist);const match=arr(detail?.items).find(x=>id(x)?.index===item.index);if(!match||match.is_hidden||uid(match)!==item.uuid){notice('Playlist changed; refresh and review.');return;}}
+  if(item?.playlist){const detail=await read('/v1/playlist/'+item.playlist);const match=arr(detail?.items).find(x=>id(x)?.index===item.index);if(!match||match.is_hidden||!sameId(uid(match),item.uuid)){notice('Playlist changed; refresh and review.');return;}}
   const result=await api.command(route,expected,item);notice(result?.[0]>=200&&result[0]<300?'Command accepted; confirm output.':result?.[0]===0?'Command denied or unavailable; review output.':'Command failed; verify output.');
  }catch{notice('Command unavailable; check output.');await api.disarm();}
  finally{busy=false;controls();void refresh();}
@@ -56,10 +57,21 @@ async function refresh(){
    const values=await read(paths[t]);if(!valid())return;const panel=$(t);panel.replaceChildren();panel.className='stack';
    if(t==='stage'){
     const [layouts,mapping]=await Promise.all([read('/v1/stage/layouts'),read('/v1/stage/layout_map')]);if(!valid())return;
-    for(const screen of arr(values).filter(x=>safe(uid(x)))){const h=document.createElement('h2');h.textContent=name(screen);panel.append(h);for(const layout of arr(layouts).filter(x=>safe(uid(x)))){const current=arr(mapping).find(m=>uid(m.screen)===uid(screen));const active=uid(current?.layout)===uid(layout);const b=button(name(layout)+(active?' · Current':''),'/v1/stage/screen/'+uid(screen)+'/layout/'+uid(layout));b.classList.toggle('active',active);panel.append(b);}}
+    const screens=arr(values).filter(x=>safe(uid(x)));
+    const picker=document.createElement('select');picker.setAttribute('aria-label','Stage screen');
+    picker.append(new Option('Select stage screen',''),...screens.map(screen=>new Option(name(screen)||uid(screen),uid(screen))));
+    const chosen=screens.find(screen=>sameId(uid(screen),selectedScreen));selectedScreen=chosen?uid(chosen):'';picker.value=selectedScreen;
+    picker.onchange=()=>{selectedScreen=picker.value;void refresh();};panel.append(picker);
+    if(chosen){
+     const current=arr(mapping).find(m=>sameId(uid(m.screen),uid(chosen)));
+     const h=document.createElement('h2');h.textContent=(name(chosen)||uid(chosen))+' · '+(name(current?.layout)||'Current layout unavailable');panel.append(h);
+     for(const layout of arr(layouts).filter(x=>safe(uid(x)))){
+      const active=sameId(uid(current?.layout),uid(layout));const b=button(name(layout)+(active?' · Current':''),'/v1/stage/screen/'+uid(chosen)+'/layout/'+uid(layout));b.classList.toggle('active',active);panel.append(b);
+     }
+    }
    }else {const current=t==='looks'?await read('/v1/look/current'):null;if(!valid())return;for(const x of arr(values).filter(x=>safe(uid(x)))){
     const route=t==='macros'?'/v1/macro/'+uid(x)+'/trigger':t==='looks'?'/v1/look/'+uid(x)+'/trigger':'/v1/prop/'+uid(x)+'/'+(x.is_active?'clear':'trigger');
-    const active=t==='props'?x.is_active===true:t==='looks'&&uid(current)===uid(x);const b=button((t==='props'?(x.is_active?'Clear ':'Show '):'')+name(x)+(active?' · Active':''),route,t==='props'&&typeof x.is_active!=='boolean');b.classList.toggle('active',active);panel.append(b);
+    const active=t==='props'?x.is_active===true:t==='looks'&&sameId(uid(current),uid(x));const b=button((t==='props'?(x.is_active?'Clear ':'Show '):'')+name(x)+(active?' · Active':''),route,t==='props'&&typeof x.is_active!=='boolean');b.classList.toggle('active',active);panel.append(b);
    }}
    if(!panel.children.length)panel.textContent='No options available.';
   }
@@ -91,12 +103,12 @@ async function showSlides(item,playlist,g){
  const {active,cursor}=core(),target=item.presentation_info?.presentation_uuid||item.target_uuid||uid(item);
  if(!safe(target)||item.type!=='presentation')return;
  const activeItem=active.playlist_item||active.item;
- const isActive=uid(active.playlist)===playlist&&uid(activeItem)===uid(item)&&uid(cursor.presentation_id)===target;
+ const isActive=sameId(uid(active.playlist),playlist)&&sameId(uid(activeItem),uid(item))&&sameId(uid(cursor.presentation_id),target);
  const response=await read(isActive?'/v1/presentation/active':'/v1/presentation/'+target);
  if(g!==generation||selection!==slideGeneration||tab!=='playlist')return;
  const p=response?.presentation??response,groups=arr(p?.groups),info=(isActive?activeItem?.presentation_info:null)??item.presentation_info??{};
- const arrangement=arr(p?.arrangements).find(x=>uid(x)===info.arrangement_uuid||(!info.arrangement_uuid&&info.arrangement_name&&name(x)===info.arrangement_name));
- const ordered=arr(arrangement?.groups).map(k=>groups.find(x=>uid(x)===k));
+ const arrangement=arr(p?.arrangements).find(x=>sameId(uid(x),info.arrangement_uuid)||(!info.arrangement_uuid&&info.arrangement_name&&name(x)===info.arrangement_name));
+ const ordered=arr(arrangement?.groups).map(k=>groups.find(x=>sameId(uid(x),k)));
  const verified=ordered.length>0&&ordered.every(Boolean);
  const master=!info.arrangement_uuid&&!info.arrangement_name||String(info.arrangement_name).toLowerCase()==='master';
  const slides=(verified?ordered:groups).flatMap(x=>arr(x.slides));
