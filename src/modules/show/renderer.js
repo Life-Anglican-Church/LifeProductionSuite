@@ -1,6 +1,6 @@
 'use strict';
 const api=window.lifeShow,$=id=>document.getElementById(id);
-let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false;
+let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0;
 const arr=x=>Array.isArray(x)?x:[],id=x=>x?.id??x,uid=x=>id(x)?.uuid??'',name=x=>id(x)?.name??'',safe=x=>typeof x==='string'&&/^[a-z0-9-]+$/i.test(x);
 const notice=x=>$('notice').textContent=x;
 const live=()=>state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$('pairing').hidden;
@@ -21,7 +21,7 @@ async function send(route,item){
  const expected=snapshot.fingerprint;
  try{
   if(item?.playlist){const detail=await read('/v1/playlist/'+item.playlist);const match=arr(detail?.items).find(x=>id(x)?.index===item.index);if(!match||match.is_hidden||uid(match)!==item.uuid){notice('Playlist changed; refresh and review.');return;}}
-  const result=await api.command(route,expected,item);notice(result?.[0]>=200&&result[0]<300?'Command accepted; confirm output.':result?.[1]||'Command denied');
+  const result=await api.command(route,expected,item);notice(result?.[0]>=200&&result[0]<300?'Command accepted; confirm output.':result?.[0]===0?'Command denied or unavailable; review output.':'Command failed; verify output.');
  }catch{notice('Command unavailable; check output.');await api.disarm();}
  finally{busy=false;controls();void refresh();}
 }
@@ -63,13 +63,13 @@ async function refresh(){
  }finally{refreshing=false;controls();}
 }
 async function showSlides(item,playlist,g){
- const panel=$('slides');panel.replaceChildren();panel.className='stack';
+ const selection=++slideGeneration;const panel=$('slides');panel.replaceChildren();panel.className='stack';
  const {active,cursor}=core(),target=item.presentation_info?.presentation_uuid||item.target_uuid||uid(item);
  if(!safe(target)||item.type!=='presentation')return;
  const activeItem=active.playlist_item||active.item;
  const isActive=uid(active.playlist)===playlist&&uid(activeItem)===uid(item)&&uid(cursor.presentation_id)===target;
  const response=await read(isActive?'/v1/presentation/active':'/v1/presentation/'+target);
- if(g!==generation||tab!=='playlist')return;
+ if(g!==generation||selection!==slideGeneration||tab!=='playlist')return;
  const p=response?.presentation??response,groups=arr(p?.groups),info=(isActive?activeItem?.presentation_info:null)??item.presentation_info??{};
  const arrangement=arr(p?.arrangements).find(x=>uid(x)===info.arrangement_uuid||(!info.arrangement_uuid&&info.arrangement_name&&name(x)===info.arrangement_name));
  const ordered=arr(arrangement?.groups).map(k=>groups.find(x=>uid(x)===k));
@@ -78,7 +78,8 @@ async function showSlides(item,playlist,g){
  const slides=(verified?ordered:groups).flatMap(x=>arr(x.slides));
  for(const [index,slide] of slides.entries()){
   const b=button(slide.text||slide.label||'Slide '+(index+1),'/v1/presentation/active/'+index+'/trigger',!isActive||!(verified||master)||slide.enabled===false,{presentationId:target,arrangementId:info.arrangement_uuid,arrangementName:info.arrangement_name,slideText:slide.text??''});
-  b.classList.add('slide');panel.append(b);
+  b.classList.add('slide');if(isActive&&index===cursor.index)b.classList.add('active');panel.append(b);
+  if(index<24){void api.observe('/v1/presentation/'+target+'/thumbnail/'+index).then(r=>{if(selection!==slideGeneration||g!==generation||!b.isConnected||r?.[0]!==200||!/^data:image\/(?:png|jpeg);base64,/.test(r[1]))return;const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=r[1];b.prepend(img);}).catch(()=>{});}
  }
  if(!slides.length)panel.textContent='No slides available.';
 }
