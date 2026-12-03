@@ -2,7 +2,7 @@
 const {request,classify}=require('./transport.cjs');
 const {validate}=require('./pairing.cjs');
 function createController({transport=request,now=Date.now,onState=()=>{}}={}){
- let config=null,visible=false,disposed=false,armed=false,epoch=0,abort=new AbortController(),snapshot=null,tail=Promise.resolve(),polling=null;
+ let config=null,visible=false,disposed=false,armed=false,epoch=0,abort=new AbortController(),snapshot=null,tail=Promise.resolve(),polling=null,verifiedEpoch=-1;
  const paths=['/v1/playlist/active','/v1/presentation/slide_index','/v1/status/slide'];
  const state=()=>({visible,armed,connected:!!snapshot&&now()-snapshot.time<=4500,configured:!!config});
  function publish(){onState(state());}
@@ -13,9 +13,10 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
  function disarm(){invalidate();}
  function active(e){return visible&&!disposed&&!!config&&e===epoch;}
  async function sample(e,signal){
+  if(verifiedEpoch!==e){const [code,body]=await transport(config.address,'/version',{signal});if(!active(e)||code!==200||JSON.parse(body)?.api_version==null)throw Error('Unverified ProPresenter API');verifiedEpoch=e;}
   const results=await Promise.all(paths.map(p=>transport(config.address,p,{signal})));
   if(!active(e)||signal.aborted)throw Error('Stale session');
-  const values=results.map(([code,body])=>{if(code<200||code>=300)throw Error('Show state unavailable');const value=JSON.parse(body);if(!value||typeof value!=='object')throw Error('Invalid show state');return value;});
+  const values=results.map(([code,body])=>{if(code===404)return {};if(code<200||code>=300)throw Error('Show state unavailable');const value=JSON.parse(body);if(!value||Array.isArray(value)||typeof value!=='object')throw Error('Invalid show state');return value;});
   return {time:now(),fingerprint:JSON.stringify(values),values};
  }
  async function poll(){
@@ -28,7 +29,7 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
  }
  function arm(){if(!visible||disposed||!config||!snapshot||now()-snapshot.time>4500)return false;armed=true;publish();return true;}
  function authorized(e=epoch){return active(e)&&armed&&!!snapshot&&now()-snapshot.time<=4500;}
- function command(route,expected){
+ function command(route,expected,target){
   if(classify(route)!=='command'||!authorized()||typeof expected!=='string'||expected!==snapshot.fingerprint)return Promise.resolve([0,'Command denied']);
   const e=epoch,signal=abort.signal;
   const run=async()=>{
@@ -36,6 +37,15 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
    try{
     const fresh=await sample(e,signal);
     if(!authorized(e)||fresh.fingerprint!==expected){if(active(e))invalidate();return [0,'Show state changed; re-arm required'];}
+    const itemRoute=/^\/v1\/playlist\/([a-z0-9-]+)\/([0-9]+)\/trigger$/i.exec(route);
+    if(itemRoute){
+     if(!target||typeof target.uuid!=='string')return [0,'Playlist identity required'];
+     const [code,body]=await transport(config.address,'/v1/playlist/'+itemRoute[1],{signal});
+     const items=code===200?JSON.parse(body)?.items:null;
+     const item=Array.isArray(items)?items.find(x=>x?.id?.index===Number(itemRoute[2])):null;
+     if(!item||item.is_hidden||item.id.uuid!==target.uuid||!['presentation','audio','media','livevideo'].includes(item.type))return [0,'Playlist item changed'];
+    }
+    if(!authorized(e)||signal.aborted)return [0,'Command denied'];
     const result=await transport(config.address,route,{signal,allowCommand:true});
     if(active(e)){if(result[0]<200||result[0]>=300)invalidate();else{snapshot=null;publish();await poll();}}
     return result;
