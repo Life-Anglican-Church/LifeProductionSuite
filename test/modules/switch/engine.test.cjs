@@ -32,3 +32,16 @@ test('suspend during pending arm releases original session',async t=>{
 test('invalid pairing rejected without network',async()=>{
  const {engine:e,calls}=fixture();await assert.rejects(e.pair('example.com',token));assert.equal(calls.length,0);
 });
+
+test('failed remote disarm prevents rearm until explicit retry',async t=>{
+ const {engine:e,calls}=fixture();t.after(()=>e.suspend());await ready(e);
+ assert.equal(await e.command('arm'),true);
+ const original=e.request;let fail=true;
+ e.request=async(...args)=>{if(args[3]==='disarm'&&fail)throw Error('Offline');return original(...args);};
+ await e.suspend();assert.equal(e.snapshot().armed,false);assert.ok(e.uncertain);
+ await e.resume();await e.poll;await new Promise(setImmediate);
+ assert.equal(await e.command('arm'),false);
+ await assert.rejects(e.pair('127.0.0.2',token));
+ fail=false;await e.disarm();assert.equal(e.uncertain,null);
+ assert.equal(calls.filter(c=>c.action==='arm').length,1);
+});
