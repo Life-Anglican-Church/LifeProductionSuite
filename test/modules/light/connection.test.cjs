@@ -27,3 +27,9 @@ test('dispose during approval prevents connection',async()=>{
 test('mismatched probe origin fails closed',async()=>{
  const {connection}=setup({inspect:async()=>({origin:'https://other:47832',fingerprint:pin})});await assert.rejects(connection.connect('host'));assert.equal(connection.current,null);
 });
+
+test('cancellation aborts the transport signal',async()=>{
+ let signal;
+ const {connection}=setup({inspect:(_origin,options)=>{signal=options.signal;return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));}});
+ const pending=connection.connect('host');connection.cancel();await assert.rejects(pending);assert.equal(signal.aborted,true);assert.equal(connection.current,null);
+});
