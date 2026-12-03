@@ -52,12 +52,12 @@ async function refresh(){
    const paths={macros:'/v1/macros',props:'/v1/props',looks:'/v1/looks',stage:'/v1/stage/screens'};
    const values=await read(paths[t]);if(!valid())return;const panel=$(t);panel.replaceChildren();panel.className='stack';
    if(t==='stage'){
-    const layouts=await read('/v1/stage/layouts');if(!valid())return;
-    for(const screen of arr(values).filter(x=>safe(uid(x)))){const h=document.createElement('h2');h.textContent=name(screen);panel.append(h);for(const layout of arr(layouts).filter(x=>safe(uid(x))))panel.append(button(name(layout),'/v1/stage/screen/'+uid(screen)+'/layout/'+uid(layout)));}
-   }else for(const x of arr(values).filter(x=>safe(uid(x)))){
+    const [layouts,mapping]=await Promise.all([read('/v1/stage/layouts'),read('/v1/stage/layout_map')]);if(!valid())return;
+    for(const screen of arr(values).filter(x=>safe(uid(x)))){const h=document.createElement('h2');h.textContent=name(screen);panel.append(h);for(const layout of arr(layouts).filter(x=>safe(uid(x)))){const current=arr(mapping).find(m=>uid(m.screen)===uid(screen));const active=uid(current?.layout)===uid(layout);const b=button(name(layout)+(active?' · Current':''),'/v1/stage/screen/'+uid(screen)+'/layout/'+uid(layout));b.classList.toggle('active',active);panel.append(b);}}
+   }else {const current=t==='looks'?await read('/v1/look/current'):null;if(!valid())return;for(const x of arr(values).filter(x=>safe(uid(x)))){
     const route=t==='macros'?'/v1/macro/'+uid(x)+'/trigger':t==='looks'?'/v1/look/'+uid(x)+'/trigger':'/v1/prop/'+uid(x)+'/'+(x.is_active?'clear':'trigger');
-    panel.append(button((t==='props'?(x.is_active?'Clear ':'Show '):'')+name(x),route,t==='props'&&typeof x.is_active!=='boolean'));
-   }
+    const active=t==='props'?x.is_active===true:t==='looks'&&uid(current)===uid(x);const b=button((t==='props'?(x.is_active?'Clear ':'Show '):'')+name(x)+(active?' · Active':''),route,t==='props'&&typeof x.is_active!=='boolean');b.classList.toggle('active',active);panel.append(b);
+   }}
    if(!panel.children.length)panel.textContent='No options available.';
   }
  }finally{refreshing=false;controls();}
