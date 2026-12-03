@@ -69,6 +69,13 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
      const slide=slides[Number(slideRoute[1])];
      if(!slide||slide.enabled===false||typeof target.slideText!=='string'||(slide.text??'')!==target.slideText)return [0,'Slide changed'];
     }
+    const propRoute=/^\/v1\/prop\/([a-z0-9-]+)\/(trigger|clear)$/i.exec(route);
+    if(propRoute){
+     const [code,body]=await transport(config.address,'/v1/props',{signal});
+     const props=code===200?JSON.parse(body):null;
+     const prop=Array.isArray(props)?props.find(p=>p.id?.uuid===propRoute[1]):null;
+     if(!prop||typeof prop.is_active!=='boolean'||prop.is_active!==(propRoute[2]==='clear'))return [0,'Prop state changed'];
+    }
     if(!authorized(e)||signal.aborted)return [0,'Command denied'];
     const result=await transport(config.address,route,{signal,allowCommand:true});
     if(active(e)){if(result[0]<200||result[0]>=300)invalidate();else{snapshot=null;publish();const next=await sample(e,signal);if(active(e)){snapshot=next;publish();}}}
