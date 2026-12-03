@@ -1,0 +1,21 @@
+name: Source checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - name: Syntax checks
+        shell: pwsh
+        run: |
+          Get-ChildItem src -Recurse -File | Where-Object { $_.Extension -in '.js','.cjs','.mjs' } | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

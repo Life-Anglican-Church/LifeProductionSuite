@@ -1,0 +1,3 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {normalizePresets,validName,builtins}=require('../src/presets.cjs');
+test('presets reject unsafe names and normalize layouts',()=>{const p=normalizePresets(JSON.parse('{"__proto__":{},"Sunday AM":{"order":["light","bad"],"split":9}}'));assert.deepEqual(Object.keys(p),['Sunday AM']);assert.equal(p['Sunday AM'].split,.75);assert.deepEqual(p['Sunday AM'].order,['light']);});
+test('names and defaults',()=>{assert.equal(validName('Sunday 9am'),true);assert.equal(validName(''),false);assert.equal(validName('constructor'),false);assert.equal(builtins.Video.order[0],'switch');});
