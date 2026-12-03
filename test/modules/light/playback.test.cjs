@@ -19,3 +19,8 @@ test('accepts exact upstream ordinary scene playback envelope but never takeover
  const body={sceneId:'scene1',takeover:false,op:'play',editing:false,compact:true,revision:1,clientId:'client-1'};
  assert.equal(request(body),true);assert.equal(request({...body,takeover:true}),false);assert.equal(request({...body,takeover:'false'}),false);
 });
+
+test('master and hold require arming and strict operation-specific fields',()=>{
+ for(const body of [{op:'hold'},{op:'master',value:0},{op:'master',value:0.5},{op:'master',value:1}]){assert.equal(request(body),true);assert.equal(request(body,false),false);}
+ for(const body of [{op:'master',value:-1},{op:'master',value:1.1},{op:'master',value:'0.5'},{op:'master'},{op:'hold',value:1},{op:'hold',takeover:false},{op:'master',value:0.5,editing:true}])assert.equal(request(body),false);
+});
