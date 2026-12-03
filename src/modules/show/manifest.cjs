@@ -26,7 +26,7 @@ function create({id,webContents},deps={}){
    try{return await fn(...args);}catch{return {error:'Show operation unavailable'};}
   });handlers.set(channel,true);
  }
- async function poll(){const values=await controller.poll();if(values&&visible)emit('snapshot',{values,fingerprint:controller.fingerprint()});}
+ async function poll(){const token=controller.sessionToken();const values=await controller.poll();if(values&&visible&&token===controller.sessionToken())emit('snapshot',{values,fingerprint:controller.fingerprint()});}
  function publicConfig(){return config?{address:config.address,remotePort:config.remotePort,stagePort:config.stagePort,hasRemotePassword:!!config.remotePassword,hasStagePassword:!!config.stagePassword}:null;}
  return {
   async mount(){
@@ -44,11 +44,11 @@ function create({id,webContents},deps={}){
    handle('arm',()=>controller.arm());
    handle('disarm',()=>{controller.disarm();logoCancel?.();logoCancel=null;return true;});
    handle('observe',route=>controller.observe(route));
-   handle('command',(route,fingerprint,target)=>controller.command(route,fingerprint,target));
+   handle('command',(route,fingerprint,target)=>logoCancel?[0,'Logo command pending']:controller.command(route,fingerprint,target));
    handle('logo',async(expected)=>{
     if(!config?.remotePassword||logoCancel||!controller.authorized()||expected!==controller.fingerprint())return false;
     const token=controller.sessionToken();await poll();
-    if(!controller.authorized(token)||expected!==controller.fingerprint())return false;
+    if(logoCancel||!controller.authorized(token)||expected!==controller.fingerprint())return false;
     logoCancel=session({address:config.address,port:config.remotePort,password:config.remotePassword,mode:'logo',createSocket:socketFactory,signal:controller.sessionSignal(),authorized:()=>controller.authorized(token),onEvent:(kind,message)=>{logoCancel=null;controller.disarm();emit('logo',{kind,message});}});
     return true;
    });
@@ -61,7 +61,7 @@ function create({id,webContents},deps={}){
    handle('stage-close',()=>{stageCancel?.();stageCancel=null;return true;});
   },
   async resume(){if(disposed||visible)return;visible=true;controller.resume();timer=setInterval(()=>void poll(),1050);void poll();},
-  async suspend(){stop();},
+  async suspend(){if(visible)stop();},
   async dispose(){if(disposed)return;stop();disposed=true;controller.dispose();for(const channel of handlers.keys())electron.ipcMain.removeHandler(channel);handlers.clear();config=null;}
  };
 }
