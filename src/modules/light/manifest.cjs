@@ -6,6 +6,7 @@ const {createVault}=require('./vault.cjs');
 const {discover}=require('./discovery.cjs');
 const {matchesPin}=require('./security.cjs');
 const {observationRequest}=require('./observation.cjs');
+const {playbackRequest}=require('./playback.cjs');
 const entry=path.join(__dirname,'index.html');
 function create({webContents:wc}){
  const {app,ipcMain,dialog,safeStorage}=require('electron');
@@ -38,25 +39,28 @@ function create({webContents:wc}){
  session.webRequest.onBeforeRequest((details,callback)=>{
  const host=connection.current;
  const localUrl=require('node:url').pathToFileURL(entry).href;
- callback({cancel:details.url!==localUrl&&details.url!==require('node:url').pathToFileURL(path.join(__dirname,'renderer.js')).href&&!(host&&verifiedOrigin()===host.origin&&observationRequest(details,host.origin))});
+ callback({cancel:details.url!==localUrl&&details.url!==require('node:url').pathToFileURL(path.join(__dirname,'renderer.js')).href&&!(host&&verifiedOrigin()===host.origin&&(observationRequest(details,host.origin)||playbackRequest(details,host.origin,gate.armed)))});
  });
  register('discover',async()=>{scan?.abort();const controller=new AbortController();scan=controller;return discover({signal:controller.signal});});
  register('remembered',()=>vault.identity());
  register('connect',async address=>{if(activating||remote)throw Error('Activation in progress');const epoch=gate.epoch;const host=await connection.connect(address);if(!gate.visible||epoch!==gate.epoch)throw Error('Connection cancelled');return host;});
  // Explicit activation; connection-only fallback remains the default.
- register('activate',async()=>{
+ register('activate',async(mode)=>{
+ if(mode!==undefined&&mode!=='playback')return false;
+ const playback=mode==='playback';
  if(activating||remote||connection.busy)return false;
  activating=true;
  try{
  const host=connection.current,epoch=gate.epoch;
  if(!host||!gate.visible)throw Error('Verify a host first');
- const answer=await dialog.showMessageBox({type:'warning',message:'Open lighting observation?',detail:'Read-only integration. Host login is permitted; lighting commands are blocked.',buttons:['Cancel','Open observation'],defaultId:0,cancelId:0});
+ const answer=await dialog.showMessageBox({type:'warning',message:playback?'Arm scene playback?':'Open lighting observation?',detail:playback?'Live lighting may change when you select a scene. Editing and takeover remain blocked.':'Read-only integration. Host login is permitted; lighting commands are blocked.',buttons:['Cancel',playback?'Arm playback':'Open observation'],defaultId:0,cancelId:0});
  if(answer.response!==1||epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
  await session.closeAllConnections();
  if(epoch!==gate.epoch||!gate.visible)return false;
  // Reinstall the verifier to invalidate cached certificate decisions.
  session.setCertificateVerifyProc(verifyCertificate);
  if(epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
+ if(playback)gate.arm();
  remote=true;
  try{await wc.loadURL(host.origin+'/');return verifiedOrigin()===host.origin;}catch{disarm();await local();return false;}
  }finally{activating=false;}
