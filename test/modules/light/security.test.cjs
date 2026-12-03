@@ -22,3 +22,10 @@ test('armed policy never permits another origin',()=>{
  assert.equal(allowRequest({url:'not a URL',method:'GET'},origin,true),false);
 });
 test('invalid certificates fail closed',()=>assert.equal(matchesPin('invalid','invalid'),false));
+
+test('explicit default HTTPS port is preserved',()=>{
+ assert.equal(normalizeHost('https://host:443'),'https://host');
+ assert.equal(normalizeHost('https://[::1]:443'),'https://[::1]');
+ assert.throws(()=>normalizeHost('https://host\\other'));
+ assert.throws(()=>normalizeHost('https://ho\nst'));
+});
