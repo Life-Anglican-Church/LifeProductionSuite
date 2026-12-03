@@ -44,7 +44,7 @@ function create({id,webContents},deps={}){
    handle('arm',()=>controller.arm());
    handle('disarm',()=>{controller.disarm();logoCancel?.();logoCancel=null;return true;});
    handle('observe',route=>controller.observe(route));
-   handle('command',(route,fingerprint)=>controller.command(route,fingerprint));
+   handle('command',(route,fingerprint,target)=>controller.command(route,fingerprint,target));
    handle('logo',async(expected)=>{
     if(!config?.remotePassword||logoCancel||!controller.authorized()||expected!==controller.fingerprint())return false;
     const token=controller.sessionToken();await poll();
