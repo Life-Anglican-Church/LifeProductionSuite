@@ -1,6 +1,6 @@
 'use strict';
 const api=window.lifeShow,$=id=>document.getElementById(id);
-let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0;
+let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false;
 const arr=x=>Array.isArray(x)?x:[],id=x=>x?.id??x,uid=x=>id(x)?.uuid??'',name=x=>id(x)?.name??'',safe=x=>typeof x==='string'&&/^[a-z0-9-]+$/i.test(x);
 const notice=x=>$('notice').textContent=x;
 const live=()=>state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$('pairing').hidden;
@@ -28,7 +28,8 @@ async function send(route,item){
 function core(){const v=snapshot?.values??[];return {active:v[0]?.presentation??{},cursor:v[1]?.presentation_index??{},slide:v[2]??{}};}
 function leaves(entries,prefix='',depth=0){if(depth>12)return [];return arr(entries).flatMap(x=>{const label=[prefix,name(x)].filter(Boolean).join(' / ');return Array.isArray(x.playlists)?leaves(x.playlists,label,depth+1):safe(uid(x))&&x.type==='playlist'?[{key:uid(x),label}]:[];});}
 async function refresh(){
- if(refreshing||!state.visible||!state.connected||!$('pairing').hidden)return;
+ if(refreshing){refreshQueued=true;return;}
+ if(!state.visible||!state.connected||!$('pairing').hidden)return;
  refreshing=true;const g=generation,t=tab;const valid=()=>g===generation&&t===tab&&state.visible;
  try{
   if(t==='remote'){
@@ -44,7 +45,7 @@ async function refresh(){
    for(const item of arr(detail?.items).filter(x=>!x.is_hidden)){
     const index=id(item)?.index,key=uid(item),label=name(item)||item.type||'Item';
     if(item.type==='header'){const h=document.createElement('h2');h.textContent=label;items.append(h);continue;}
-    const b=button(label);b.onclick=()=>void showSlides(item,playlist,g);items.append(b);
+    const b=button(label);b.onclick=()=>void showSlides(item,playlist,g).catch(()=>notice('Slide preview unavailable'));items.append(b);
     if(safe(key)&&Number.isInteger(index)&&index>=0&&['presentation','audio','media','livevideo'].includes(item.type))items.append(button('Start '+label,'/v1/playlist/'+playlist+'/'+index+'/trigger',false,{playlist,index,uuid:key}));
    }
    if(!items.children.length)items.textContent='No playlist items available.';
@@ -60,7 +61,7 @@ async function refresh(){
    }}
    if(!panel.children.length)panel.textContent='No options available.';
   }
- }finally{refreshing=false;controls();}
+ }catch{if(valid())notice('Observation unavailable; retrying.');}finally{refreshing=false;controls();if(refreshQueued){refreshQueued=false;void refresh();}}
 }
 async function showSlides(item,playlist,g){
  const selection=++slideGeneration;const panel=$('slides');panel.replaceChildren();panel.className='stack';
@@ -89,10 +90,10 @@ api.onNotice(notice);api.onLogo(e=>notice(e.message));
 api.onStage(e=>{if(e.kind==='frame'){$('stage-image').src=e.message;$('stage-image').hidden=false;}else{$('preview-status').textContent=e.message;if(e.kind!=='waiting')$('stage-image').hidden=true;}});
 $('arm').onclick=async()=>{if(state.armed)await api.disarm();else if($('pairing').hidden)await api.arm();};
 $('settings').onclick=async()=>{await api.disarm();await api.closeStage();$('pairing').hidden=!$('pairing').hidden;generation++;controls();};
-$('pair').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),value={address:f.get('address'),remotePassword:f.get('remotePassword'),stagePassword:f.get('stagePassword')};for(const k of ['remotePort','stagePort'])if(f.get(k))value[k]=Number(f.get(k));const result=await api.pair(value);e.target.elements.remotePassword.value='';e.target.elements.stagePassword.value='';if(result?.error)notice(result.error);else{$('pairing').hidden=true;notice('Connection saved');}};
-$('forget').onclick=async()=>{await api.forget();$('pair').reset();notice('Connection removed');};
-$('logo').onclick=async()=>{if(live()&&!await api.logo(snapshot.fingerprint))notice('Logo command denied');};
-$('preview').onclick=async()=>{if(!await api.stage($('stage-layout').value))notice('Stage preview unavailable');};
+$('pair').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),value={address:f.get('address'),remotePassword:f.get('remotePassword'),stagePassword:f.get('stagePassword')};for(const k of ['remotePort','stagePort'])if(f.get(k))value[k]=Number(f.get(k));const result=await api.pair(value);e.target.elements.remotePassword.value='';e.target.elements.stagePassword.value='';if(!result?.config)notice(result?.error||'Connection could not be saved');else{$('pairing').hidden=true;notice('Connection saved');}};
+$('forget').onclick=async()=>{if(await api.forget()===true){$('pair').reset();notice('Connection removed');}else notice('Connection could not be removed; retry.');};
+$('logo').onclick=async()=>{if(!live())return;busy=true;controls();try{if(await api.logo(snapshot.fingerprint)!==true)notice('Logo command denied');}catch{notice('Logo command unavailable');}finally{busy=false;controls();}};
+$('preview').onclick=async()=>{if(await api.stage($('stage-layout').value)!==true)notice('Stage preview unavailable');};
 $('preview-stop').onclick=async()=>{await api.closeStage();$('stage-image').hidden=true;};
 $('playlist-picker').onchange=e=>{selected=e.target.value;generation++;$('slides').replaceChildren();void refresh();};
 document.querySelectorAll('#remote [data-command]').forEach(b=>b.onclick=()=>send(b.dataset.command));
