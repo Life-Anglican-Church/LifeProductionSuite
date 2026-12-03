@@ -8,9 +8,10 @@ function normalizeHost(value) {
  if(!u.port) u.port='47832';
  return u.origin;
 }
-function inspectHost(address,{get=https.get,timeout=5000}={}) {
+function inspectHost(address,{get=https.get,timeout=5000,signal}={}) {
  const origin=normalizeHost(address);
  return new Promise((resolve,reject)=>{
+  if(signal?.aborted)return reject(Error('Connection cancelled'));
   let timer;
   const req=get(origin+'/api/hello',{rejectUnauthorized:false,agent:false},res=>{
    const cert=res.socket?.getPeerCertificate(); let size=0; const chunks=[];
@@ -23,7 +24,10 @@ function inspectHost(address,{get=https.get,timeout=5000}={}) {
    }catch(e){reject(e);}});
   });
   timer=setTimeout(()=>req.destroy(Error('Lighting host probe timed out')),timeout);
-  req.on('error',reject);req.on('close',()=>clearTimeout(timer));
+  const abort=()=>req.destroy(Error('Connection cancelled'));
+  signal?.addEventListener('abort',abort,{once:true});
+  if(signal?.aborted)abort();
+  req.on('error',reject);req.on('close',()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);});
  });
 }
 // The probe above sends no credentials. All subsequent traffic must use the
