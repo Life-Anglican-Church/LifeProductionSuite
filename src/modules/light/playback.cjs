@@ -10,7 +10,8 @@ function playbackRequest(details,origin,armed){
  if(bytes.length>4096)return false;
  const c=JSON.parse(bytes.toString('utf8'));
  if(!c||Array.isArray(c)||c.op!=='play'||typeof c.sceneId!=='string'||!c.sceneId||c.sceneId.length>160)return false;
- if(Object.keys(c).some(k=>!['op','sceneId','fadeMs','clientId','revision','editing','compact'].includes(k)))return false;
+ if(Object.keys(c).some(k=>!['op','sceneId','fadeMs','clientId','revision','editing','compact','takeover'].includes(k)))return false;
+ if(c.takeover!==undefined&&c.takeover!==false)return false;
  if(c.clientId!==undefined&&(typeof c.clientId!=='string'||c.clientId.length>128))return false;
  if(c.revision!==undefined&&(!Number.isSafeInteger(c.revision)||c.revision<0))return false;
  if(c.compact!==undefined&&typeof c.compact!=='boolean')return false;
