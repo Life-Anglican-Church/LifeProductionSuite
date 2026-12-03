@@ -29,3 +29,15 @@ test('explicit default HTTPS port is preserved',()=>{
  assert.throws(()=>normalizeHost('https://host\\other'));
  assert.throws(()=>normalizeHost('https://ho\nst'));
 });
+
+test('rejects normalized-away paths and empty query fragments',()=>{
+ for(const value of ['https://host/.','https://host/a/..','https://host/?','https://host/#'])assert.throws(()=>normalizeHost(value));
+});
+test('canonical probe preserves port 443',async()=>{
+ const {inspectHost}=require('../../../src/modules/light/security.cjs');
+ const {EventEmitter}=require('node:events');
+ let requested;
+ const get=(url)=>{requested=url;const req=new EventEmitter();req.destroy=e=>{req.emit('error',e);req.emit('close');};queueMicrotask(()=>req.destroy(Error('mock')));return req;};
+ await assert.rejects(inspectHost('https://host',{get}),/mock/);
+ assert.equal(requested,'https://host/api/hello');
+});
