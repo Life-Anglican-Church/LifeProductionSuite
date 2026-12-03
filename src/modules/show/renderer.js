@@ -1,6 +1,6 @@
 'use strict';
 const api=window.lifeShow,$=id=>document.getElementById(id);
-let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null;
+let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0;const thumbnailQueue=[],thumbnailCache=new Map();
 const arr=x=>Array.isArray(x)?x:[],id=x=>x?.id??x,uid=x=>id(x)?.uuid??'',name=x=>id(x)?.name??'',safe=x=>typeof x==='string'&&/^[a-z0-9-]+$/i.test(x);
 const notice=x=>$('notice').textContent=x;
 const live=()=>state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$('pairing').hidden;
@@ -65,6 +65,27 @@ async function refresh(){
   }
  }catch{if(valid())notice('Observation unavailable; retrying.');}finally{refreshing=false;controls();if(refreshQueued){refreshQueued=false;void refresh();}}
 }
+
+function thumbnail(route,valid,apply){
+ if(!valid())return;
+ const cached=thumbnailCache.get(route);
+ if(cached&&Date.now()-cached.time<15000){apply(cached.value);return;}
+ thumbnailQueue.push({route,valid,apply});drainThumbnails();
+}
+function drainThumbnails(){
+ while(thumbnailActive<3&&thumbnailQueue.length){
+  const job=thumbnailQueue.shift();if(!job.valid())continue;
+  thumbnailActive++;
+  Promise.resolve().then(()=>api.observe(job.route)).then(r=>{
+   if(r?.[0]!==200||typeof r[1]!=='string'||!/^data:image\/(?:png|jpeg);base64,/.test(r[1]))return;
+   if(!job.valid())return;
+   thumbnailCache.delete(job.route);thumbnailCache.set(job.route,{time:Date.now(),value:r[1]});
+   while(thumbnailCache.size>32)thumbnailCache.delete(thumbnailCache.keys().next().value);
+   job.apply(r[1]);
+  }).catch(()=>{}).finally(()=>{thumbnailActive--;drainThumbnails();});
+ }
+}
+
 async function showSlides(item,playlist,g){
  const selection=++slideGeneration;slideSelection=null;const panel=$('slides');panel.replaceChildren();panel.className='stack';
  const {active,cursor}=core(),target=item.presentation_info?.presentation_uuid||item.target_uuid||uid(item);
@@ -83,11 +104,11 @@ async function showSlides(item,playlist,g){
  for(const [index,slide] of slides.entries()){
   const b=button(slide.text||slide.label||'Slide '+(index+1),'/v1/presentation/active/'+index+'/trigger',!isActive||!(verified||master)||slide.enabled===false,{presentationId:target,arrangementId:info.arrangement_uuid,arrangementName:info.arrangement_name,slideText:slide.text??''});
   b.classList.add('slide');b.dataset.index=String(index);b.dataset.safeSlide=String((verified||master)&&slide.enabled!==false);panel.append(b);
-  if(index<24){void api.observe('/v1/presentation/'+target+'/thumbnail/'+index).then(r=>{if(selection!==slideGeneration||g!==generation||!b.isConnected||r?.[0]!==200||!/^data:image\/(?:png|jpeg);base64,/.test(r[1]))return;const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=r[1];b.prepend(img);}).catch(()=>{});}
+  if(index<24)thumbnail('/v1/presentation/'+target+'/thumbnail/'+index,()=>selection===slideGeneration&&g===generation&&b.isConnected&&state.visible,src=>{const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=src;b.prepend(img);});
  }
  if(!slides.length)panel.textContent='No slides available.';controls();
 }
-api.onState(s=>{state=s;if(!s.visible||!s.connected){snapshot=null;generation++;slideSelection=null;$('slides').replaceChildren();$('stage-image').hidden=true;$('current-image').hidden=true;}controls();});
+api.onState(s=>{state=s;if(!s.visible||!s.connected){snapshot=null;generation++;slideSelection=null;thumbnailCache.clear();thumbnailQueue.length=0;$('slides').replaceChildren();$('stage-image').hidden=true;$('current-image').hidden=true;}controls();});
 api.onSnapshot(s=>{snapshot=s;controls();if(tab==='remote'){const {slide}=core();$('current').textContent=slide.current?.text||'';$('next').textContent=slide.next?.text||'';}});
 api.onNotice(notice);api.onLogo(e=>notice(e.message));
 api.onStage(e=>{if(e.kind==='frame'){$('stage-image').src=e.message;$('stage-image').hidden=false;}else{$('preview-status').textContent=e.message;if(e.kind!=='waiting')$('stage-image').hidden=true;}});
