@@ -28,7 +28,7 @@ function create({webContents:wc}){
  function disarm(){remote=false;gate.disarm();scan?.abort();connection.cancel();}
  function verifyCertificate(request,callback){
  const host=connection.current;
- callback(host&&request.hostname===new URL(host.origin).hostname.replace(/^\[|\]$/g,'')&&matchesPin(request.certificate.data,host.fingerprint)?0:-2);
+ callback(host&&verifiedOrigin()===host.origin&&request.hostname===new URL(host.origin).hostname.replace(/^\[|\]$/g,'')&&matchesPin(request.certificate.data,host.fingerprint)?0:-2);
  }
  return {
  verifiedOrigin,
@@ -53,6 +53,7 @@ function create({webContents:wc}){
  const answer=await dialog.showMessageBox({type:'warning',message:'Open lighting observation?',detail:'Read-only integration. Host login is permitted; lighting commands are blocked.',buttons:['Cancel','Open observation'],defaultId:0,cancelId:0});
  if(answer.response!==1||epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
  await session.closeAllConnections();
+ if(epoch!==gate.epoch||!gate.visible)return false;
  // Reinstall the verifier to invalidate cached certificate decisions.
  session.setCertificateVerifyProc(verifyCertificate);
  if(epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
@@ -64,7 +65,8 @@ function create({webContents:wc}){
  },
  async resume(){gate.resume();},
  async suspend(){gate.suspend();disarm();if(!wc.isDestroyed()){wc.stop();await local();}await session.closeAllConnections();},
- async dispose(){gate.dispose();disarm();connection.dispose();for(const channel of handlers)ipcMain.removeHandler(channel);await session.closeAllConnections();session.webRequest.onBeforeRequest(null);session.setCertificateVerifyProc(null);view=null;}
+ async dispose(){gate.dispose();disarm();connection.dispose();for(const channel of handlers)ipcMain.removeHandler(channel);try{if(!wc.isDestroyed()){wc.stop();await local();}}finally{await session.closeAllConnections();view=null;} // Retain deny-by-default hooks until the dedicated session is remounted.
+ }
  };
 }
 module.exports={entry,preload:path.join(__dirname,'preload.cjs'),create};
