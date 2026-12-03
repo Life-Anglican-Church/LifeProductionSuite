@@ -4,14 +4,15 @@ const {createGate}=require('./gate.cjs');
 const {createConnection}=require('./connection.cjs');
 const {createVault}=require('./vault.cjs');
 const {discover}=require('./discovery.cjs');
-const {matchesPin,allowRequest}=require('./security.cjs');
+const {matchesPin}=require('./security.cjs');
+const {observationRequest}=require('./observation.cjs');
 const entry=path.join(__dirname,'index.html');
 function create({webContents:wc}){
  const {app,ipcMain,dialog,safeStorage}=require('electron');
  const gate=createGate(),session=wc.session,handlers=[];
  const vault=createVault({directory:path.join(app.getPath('userData'),'modules','light'),safeStorage});
  let scan=null,view=null,remote=false;
- const verifiedOrigin=()=>remote&&gate.visible&&gate.armed?connection.current?.origin??null:null;
+ const verifiedOrigin=()=>remote&&gate.visible?connection.current?.origin??null:null;
  const connection=createConnection({vault,approve:async info=>{
  const result=await dialog.showMessageBox({type:'warning',title:'Verify lighting host',message:'Compare this fingerprint with the lighting host settings.',detail:info.origin+'\n'+info.fingerprint,buttons:['Cancel','Trust matching certificate'],defaultId:0,cancelId:0});
  return result.response===1;
@@ -36,7 +37,7 @@ function create({webContents:wc}){
  session.webRequest.onBeforeRequest((details,callback)=>{
  const host=connection.current;
  const localUrl=require('node:url').pathToFileURL(entry).href;
- callback({cancel:details.url!==localUrl&&details.url!==require('node:url').pathToFileURL(path.join(__dirname,'renderer.js')).href&&!(host&&verifiedOrigin()===host.origin&&allowRequest(details,host.origin,gate.armed))});
+ callback({cancel:details.url!==localUrl&&details.url!==require('node:url').pathToFileURL(path.join(__dirname,'renderer.js')).href&&!(host&&verifiedOrigin()===host.origin&&observationRequest(details,host.origin))});
  });
  register('discover',async()=>{scan?.abort();const controller=new AbortController();scan=controller;return discover({signal:controller.signal});});
  register('remembered',()=>vault.identity());
@@ -45,17 +46,17 @@ function create({webContents:wc}){
  register('activate',async()=>{
  const host=connection.current,epoch=gate.epoch;
  if(!host||!gate.visible)throw Error('Verify a host first');
- const answer=await dialog.showMessageBox({type:'warning',message:'Open lighting controls?',detail:'Experimental integration. Controls may change live lighting. Preview editing is not yet validated.',buttons:['Cancel','Open controls'],defaultId:0,cancelId:0});
+ const answer=await dialog.showMessageBox({type:'warning',message:'Open lighting observation?',detail:'Read-only integration. Host login is permitted; lighting commands are blocked.',buttons:['Cancel','Open observation'],defaultId:0,cancelId:0});
  if(answer.response!==1||epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
  await session.closeAllConnections();
  if(epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
- // Keep production activation disabled until preview cleanup is validated.
- return false;
+ remote=true;
+ try{await wc.loadURL(host.origin+'/');return verifiedOrigin()===host.origin;}catch{disarm();await local();return false;}
  });
- register('status',()=>({host:connection.current,armed:gate.armed,remoteEnabled:false}));
+ register('status',()=>({host:connection.current,armed:gate.armed,remoteEnabled:true}));
  },
  async resume(){gate.resume();},
- async suspend(){gate.suspend();disarm();if(!wc.isDestroyed())await local();},
+ async suspend(){gate.suspend();disarm();if(!wc.isDestroyed()){wc.stop();await local();}await session.closeAllConnections();},
  async dispose(){gate.dispose();disarm();connection.dispose();for(const channel of handlers)ipcMain.removeHandler(channel);await session.closeAllConnections();session.webRequest.onBeforeRequest(null);session.setCertificateVerifyProc(null);view=null;}
  };
 }
