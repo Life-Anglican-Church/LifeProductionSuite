@@ -9,7 +9,7 @@ function fixture(){
   calls.push({id,action,body});
   if(action==='arm')armed=true;
   if(action==='disarm')armed=false;
-  return {armed,state:{inputs:[{id:1,name:'Camera'}],preview:1,program:2,dsk:false,transitioning:false}};
+  return {ok:true,armed,state:{inputs:[{id:1,name:'Camera'}],preview:1,program:2,dsk:false,transitioning:false}};
  });
  return {engine,calls};
 }
@@ -55,4 +55,10 @@ test('concurrent resume creates only one polling timer',async t=>{
 test('suspend invalidates unfinished resume',async()=>{
  const {engine:e}=fixture();const resume=e.resume();await e.suspend();await resume;
  assert.equal(e.active,false);assert.equal(e.timer,null);
+});
+
+test('missing command acknowledgement fails closed',async t=>{
+ const {engine:e}=fixture();t.after(()=>e.suspend());await ready(e);
+ const original=e.request;e.request=(...args)=>args[3]==='arm'?Promise.resolve({}):original(...args);
+ assert.equal(await e.command('arm'),false);assert.equal(e.armed,false);
 });
