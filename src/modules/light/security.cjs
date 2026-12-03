@@ -3,9 +3,13 @@ const https = require('node:https');
 const { X509Certificate } = require('node:crypto');
 function normalizeHost(value) {
  if(typeof value !== 'string' || !value.trim() || value.length > 512) throw Error('Enter a lighting host address');
- const s=value.trim(), u=new URL(s.includes('://')?s:'https://'+s);
+ const s=value.trim();
+ if(/[\\\\\s]/.test(s))throw Error('Invalid host address');
+ const input=s.includes('://')?s:'https://'+s;
+ const u=new URL(input);
+ const authority=input.split('://')[1]?.split('/')[0]||'';
  if(u.protocol!=='https:' || u.username || u.password || u.pathname!=='/' || u.search || u.hash) throw Error('Use an HTTPS host without a path');
- if(!u.port) u.port='47832';
+ if(!u.port && !/:443$/.test(authority)) u.port='47832';
  return u.origin;
 }
 function inspectHost(address,{get=https.get,timeout=5000,signal}={}) {
