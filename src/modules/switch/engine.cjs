@@ -7,7 +7,7 @@ class SwitchEngine {
   this.active=false;this.armed=false;this.state=null;this.busy=false;this.simulator=false;
   this.message='';this.pending=null;this.poll=null;this.release=Promise.resolve();this.timer=null;this.epoch=0;this.releasing=0;this.pairing=false;this.uncertain=null;
  }
- snapshot(){return {host:this.host,paired:!!(this.host&&this.token),active:this.active,armed:this.armed,state:this.state,busy:this.busy,simulator:this.simulator,waiting:!!this.pending||this.busy||!!this.releasing||this.pairing||!!this.uncertain,message:this.message};}
+ snapshot(){return {host:this.host,paired:!!(this.host&&this.token),active:this.active,armed:this.armed,state:this.state,busy:this.busy,simulator:this.simulator,waiting:!!this.pending||this.busy||!!this.releasing||this.pairing||!!this.uncertain,uncertain:!!this.uncertain,message:this.message};}
  emit(){this.publish(this.snapshot());}
  async pair(host,token){
   if(typeof host!=='string'||typeof token!=='string'||!isIPv4(host.trim())||!/^[a-f0-9]{32}$/i.test(token.trim()))throw Error('Invalid pairing details');
@@ -22,20 +22,20 @@ class SwitchEngine {
   this.release=(async()=>{await previous;const target=this.uncertain||(release&&host&&token?{host,token,id}:null);if(!target)return;
    // Wait for an in-flight arm/command before releasing its session.
    if(pending)await pending.catch(()=>{});
-   try{await this.request(target.host,target.token,target.id,'disarm',{});this.uncertain=null;}catch{this.uncertain=target;this.message='Remote disarm unconfirmed. Check booth.';this.emit();}
+   try{await this.request(target.host,target.token,target.id,'disarm',{});this.uncertain=null;this.message='';}catch{this.uncertain=target;this.message='Remote disarm unconfirmed. Check booth.';this.emit();}
   })();
   try{await this.release;}finally{this.releasing--;this.emit();}
  }
- async resume(){if(this.active)return;await this.release;this.active=true;this.timer=setInterval(()=>void this.refresh(),850);void this.refresh();}
+ async resume(){if(this.active)return;const epoch=this.epoch;await this.release;if(this.active||epoch!==this.epoch)return;this.active=true;this.timer=setInterval(()=>void this.refresh(),850);void this.refresh();}
  async suspend(){this.active=false;clearInterval(this.timer);this.timer=null;await this.disarm();}
  async refresh(){
   if(!this.active||!this.host||!this.token||this.poll||this.pending||this.releasing||this.pairing)return;
-  const epoch=this.epoch,id=this.session;
-  const task=Promise.resolve().then(()=>this.request(this.host,this.token,id,'state'));this.poll=task;
+  const epoch=this.epoch,id=this.session,host=this.host,token=this.token;
+  const task=Promise.resolve().then(()=>this.request(host,token,id,'state'));this.poll=task;
   try{
    const reply=await task;if(epoch!==this.epoch||!this.active)return;
    const s=reply.state;
-   if(s&&(!Array.isArray(s.inputs)||!Number.isInteger(s.preview)||!Number.isInteger(s.program)||typeof s.dsk!=='boolean'))throw Error('Invalid booth state');
+   if(s&&(!Array.isArray(s.inputs)||s.inputs.some(i=>!i||!Number.isInteger(i.id)||typeof i.name!=='string')||!Number.isInteger(s.preview)||!Number.isInteger(s.program)||typeof s.dsk!=='boolean'))throw Error('Invalid booth state');
    this.state=s||null;this.busy=!!reply.busy;this.simulator=!!reply.simulator;
    if(this.armed&&(!s||!reply.armed)){this.message='Live control ended';await this.disarm();}
   }catch{if(epoch===this.epoch){this.message='Booth unavailable';await this.disarm();}}
