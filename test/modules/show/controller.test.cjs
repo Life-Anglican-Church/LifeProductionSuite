@@ -43,3 +43,42 @@ test('observation cannot dispatch commands',async()=>{
  assert.equal((await c.observe('/v1/trigger/next'))[0],0);
  assert.equal(calls.some(x=>x.opts.allowCommand),false);
 });
+
+test('suspension during pending verification prevents dispatch',async()=>{
+ let hold=false,release,entered;const waiting=new Promise(r=>entered=r);const calls=[];
+ const c=createController({transport:async(a,route,opts)=>{
+  calls.push({route,opts});
+  if(route==='/version')return [200,'{"api_version":1}'];
+  if(hold&&route==='/v1/playlist/active'){entered();await new Promise(r=>release=r);}
+  return [200,'{}'];
+ }});
+ c.configure({address:'http://localhost'});c.resume();await c.poll();c.arm();hold=true;
+ const command=c.command('/v1/trigger/next',c.fingerprint());await waiting;c.suspend();release();
+ assert.equal((await command)[0],0);assert.equal(calls.some(x=>x.opts.allowCommand),false);
+});
+test('playlist cue requires matching visible item identity',async()=>{
+ const calls=[];const c=createController({transport:async(a,route,opts)=>{
+  calls.push({route,opts});
+  if(route==='/version')return [200,'{"api_version":1}'];
+  if(route==='/v1/playlist/list-a')return [200,JSON.stringify({items:[{id:{index:0,uuid:'item-a'},type:'presentation'}]})];
+  return [200,'{}'];
+ }});
+ c.configure({address:'http://localhost'});c.resume();await c.poll();c.arm();
+ const route='/v1/playlist/list-a/0/trigger';
+ assert.equal((await c.command(route,c.fingerprint(),{uuid:'wrong'}))[0],0);
+ assert.equal(calls.some(x=>x.opts.allowCommand),false);
+ assert.equal((await c.command(route,c.fingerprint(),{uuid:'item-a'}))[0],200);
+});
+test('direct slide rejects mismatched presentation or text',async()=>{
+ const calls=[];const c=createController({transport:async(a,route,opts)=>{
+  calls.push({route,opts});
+  const data={'/version':{api_version:1},'/v1/playlist/active':{presentation:{playlist_item:{presentation_info:{}}}},'/v1/presentation/slide_index':{presentation_index:{presentation_id:{uuid:'p-a'},index:0}},'/v1/presentation/active':{presentation:{id:{uuid:'p-a'},groups:[{slides:[{text:'Expected'}]}]}}};
+  return [200,JSON.stringify(data[route]||{})];
+ }});
+ c.configure({address:'http://localhost'});c.resume();await c.poll();c.arm();
+ const route='/v1/presentation/active/0/trigger';
+ assert.equal((await c.command(route,c.fingerprint(),{presentationId:'wrong',slideText:'Expected'}))[0],0);
+ assert.equal((await c.command(route,c.fingerprint(),{presentationId:'p-a',slideText:'Wrong'}))[0],0);
+ assert.equal(calls.some(x=>x.opts.allowCommand),false);
+ assert.equal((await c.command(route,c.fingerprint(),{presentationId:'p-a',slideText:'Expected'}))[0],200);
+});
