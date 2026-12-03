@@ -12,7 +12,7 @@ function create({webContents:wc}){
  const {app,ipcMain,dialog,safeStorage}=require('electron');
  const gate=createGate(),session=wc.session,handlers=[];
  const vault=createVault({directory:path.join(app.getPath('userData'),'modules','light'),safeStorage});
- let scan=null,view=null,remote=false,activating=false;
+ let scan=null,view=null,remote=false,activating=false,sessionIdentity=null;
  const verifiedOrigin=()=>remote&&gate.visible?connection.current?.origin??null:null;
  const connection=createConnection({vault,approve:async info=>{
  const result=await dialog.showMessageBox({type:'warning',title:'Verify lighting host',message:'Compare this fingerprint with the lighting host settings.',detail:info.origin+'\n'+info.fingerprint,buttons:['Cancel','Trust matching certificate'],defaultId:0,cancelId:0});
@@ -57,6 +57,9 @@ function create({webContents:wc}){
  if(answer.response!==1||epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
  await session.closeAllConnections();
  if(epoch!==gate.epoch||!gate.visible)return false;
+ const identity=host.origin+'|'+host.fingerprint;
+ if(sessionIdentity!==identity){await session.clearStorageData();sessionIdentity=identity;}
+ if(epoch!==gate.epoch||!gate.visible)return false;
  // Reinstall the verifier to invalidate cached certificate decisions.
  session.setCertificateVerifyProc(verifyCertificate);
  if(epoch!==gate.epoch||!gate.visible||connection.current?.origin!==host.origin||connection.current?.fingerprint!==host.fingerprint)return false;
@@ -68,7 +71,7 @@ function create({webContents:wc}){
  register('status',()=>({host:connection.current,armed:gate.armed,remoteEnabled:true}));
  },
  async resume(){gate.resume();},
- async suspend(){gate.suspend();disarm();if(!wc.isDestroyed()){wc.stop();await local();}await session.closeAllConnections();},
+ async suspend(){gate.suspend();disarm();try{if(!wc.isDestroyed()){wc.stop();await local();}}finally{await session.closeAllConnections();}},
  async dispose(){gate.dispose();disarm();connection.dispose();for(const channel of handlers)ipcMain.removeHandler(channel);try{if(!wc.isDestroyed()){wc.stop();await local();}}finally{await session.closeAllConnections();view=null;} // Retain deny-by-default hooks until the dedicated session is remounted.
  }
  };
