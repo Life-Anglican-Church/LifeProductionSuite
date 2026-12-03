@@ -45,6 +45,26 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
      const item=Array.isArray(items)?items.find(x=>x?.id?.index===Number(itemRoute[2])):null;
      if(!item||item.is_hidden||item.id.uuid!==target.uuid||!['presentation','audio','media','livevideo'].includes(item.type))return [0,'Playlist item changed'];
     }
+    const slideRoute=/^\/v1\/presentation\/active\/([0-9]+)\/trigger$/i.exec(route);
+    if(slideRoute){
+     const active=fresh.values[0]?.presentation?.playlist_item;
+     const cursor=fresh.values[1]?.presentation_index;
+     const presentationId=cursor?.presentation_id?.uuid;
+     if(!target||!presentationId||target.presentationId!==presentationId)return [0,'Presentation changed'];
+     const info=active?.presentation_info??{};
+     if((target.arrangementId??null)!==(info.arrangement_uuid??null)||(target.arrangementName??null)!==(info.arrangement_name??null))return [0,'Arrangement changed'];
+     const [code,body]=await transport(config.address,'/v1/presentation/active',{signal});
+     const raw=code===200?JSON.parse(body):null,p=raw?.presentation??raw;
+     if(!p||!Array.isArray(p.groups)||(p.id?.uuid&&p.id.uuid!==presentationId))return [0,'Slide order unavailable'];
+     const arrangements=Array.isArray(p.arrangements)?p.arrangements:[];
+     const arrangement=arrangements.find(a=>info.arrangement_uuid?a.id?.uuid===info.arrangement_uuid:info.arrangement_name&&a.id?.name===info.arrangement_name);
+     const ordered=Array.isArray(arrangement?.groups)?arrangement.groups.map(k=>p.groups.find(g=>g.id?.uuid===k)):[];
+     const master=(!info.arrangement_uuid&&!info.arrangement_name)||String(info.arrangement_name).toLowerCase()==='master';
+     if(!(ordered.length&&ordered.every(Boolean))&&!master)return [0,'Slide order unverified'];
+     const slides=(ordered.length&&ordered.every(Boolean)?ordered:p.groups).flatMap(g=>Array.isArray(g.slides)?g.slides:[]);
+     const slide=slides[Number(slideRoute[1])];
+     if(!slide||slide.enabled===false||typeof target.slideText!=='string'||(slide.text??'')!==target.slideText)return [0,'Slide changed'];
+    }
     if(!authorized(e)||signal.aborted)return [0,'Command denied'];
     const result=await transport(config.address,route,{signal,allowCommand:true});
     if(active(e)){if(result[0]<200||result[0]>=300)invalidate();else{snapshot=null;publish();await poll();}}
