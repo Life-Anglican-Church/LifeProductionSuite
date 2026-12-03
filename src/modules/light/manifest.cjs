@@ -18,7 +18,7 @@ function create({webContents:wc}){
  function register(name,fn){
  const channel='light:'+name;
  ipcMain.handle(channel,async(event,...args)=>{
- if(event.sender!==wc||event.senderFrame!==wc.mainFrame||wc.getURL()!==require('node:url').pathToFileURL(entry).href||!gate.visible)throw Error('Lighting request denied');
+ if(event.sender!==wc||event.senderFrame!==wc.mainFrame||wc.getURL()!==require('node:url').pathToFileURL(entry).href||(name!=='remembered'&&!gate.visible))throw Error('Lighting request denied');
  return fn(...args);
  });handlers.push(channel);
  }
@@ -34,7 +34,7 @@ function create({webContents:wc}){
  session.webRequest.onBeforeRequest((details,callback)=>{
  const host=connection.current;
  const localUrl=require('node:url').pathToFileURL(entry).href;
- callback({cancel:details.url!==localUrl&&!(host&&gate.visible&&allowRequest(details,host.origin,gate.armed))});
+ callback({cancel:details.url!==localUrl&&details.url!==require('node:url').pathToFileURL(path.join(__dirname,'renderer.js')).href&&!(host&&gate.visible&&allowRequest(details,host.origin,gate.armed))});
  });
  register('discover',async()=>{scan?.abort();const controller=new AbortController();scan=controller;return discover({signal:controller.signal});});
  register('remembered',()=>vault.identity());
