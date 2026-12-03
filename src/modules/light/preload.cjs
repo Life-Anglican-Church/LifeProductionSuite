@@ -4,6 +4,6 @@ if(process.isMainFrame && location.protocol==='file:' && location.pathname.endsW
  discover:()=>ipcRenderer.invoke('light:discover'),
  remembered:()=>ipcRenderer.invoke('light:remembered'),
  connect:address=>ipcRenderer.invoke('light:connect',address),
- activate:()=>ipcRenderer.invoke('light:activate'),
+ activate:mode=>ipcRenderer.invoke('light:activate',mode),
  status:()=>ipcRenderer.invoke('light:status')
 }));
