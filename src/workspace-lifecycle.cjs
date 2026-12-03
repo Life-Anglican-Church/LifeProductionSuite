@@ -7,6 +7,6 @@ class WorkspaceLifecycle{
  block(reason){this.blocks.add(reason);const suspension=this.host.suspendAll(reason);return this.enqueue(()=>suspension);}
  unblock(reason){this.blocks.delete(reason);return this.enqueue(()=>this.reconcile());}
  async reconcile(){if(this.closed||this.blocks.size)return;for(const id of this.ids){if(this.closed||this.blocks.size)return;if(!this.rects[id]){await this.host.hide(id);continue;}await this.host.mount(id);if(this.closed||this.blocks.size){await this.host.hide(id,'blocked');return;}if(!this.rects[id]){await this.host.hide(id);continue;}await this.host.show(id,this.rects[id]);if(this.closed||this.blocks.size){await this.host.hide(id,'blocked');return;}}}
- close(){if(this.closePromise)return this.closePromise;this.closed=true;this.closePromise=this.enqueue(()=>this.host.dispose());return this.closePromise;}
+ close(){if(this.closePromise)return this.closePromise;this.closed=true;const suspension=this.host.suspendAll('shutdown');this.closePromise=this.enqueue(async()=>{try{await suspension;}finally{return this.host.dispose();}});return this.closePromise;}
 }
 module.exports={WorkspaceLifecycle,sanitize};
