@@ -45,3 +45,14 @@ test('failed remote disarm prevents rearm until explicit retry',async t=>{
  fail=false;await e.disarm();assert.equal(e.uncertain,null);
  assert.equal(calls.filter(c=>c.action==='arm').length,1);
 });
+
+test('concurrent resume creates only one polling timer',async t=>{
+ const {engine:e}=fixture();t.after(()=>e.suspend());
+ await Promise.all([e.resume(),e.resume()]);
+ const timer=e.timer;await e.resume();assert.equal(e.timer,timer);
+ await e.suspend();assert.equal(e.timer,null);
+});
+test('suspend invalidates unfinished resume',async()=>{
+ const {engine:e}=fixture();const resume=e.resume();await e.suspend();await resume;
+ assert.equal(e.active,false);assert.equal(e.timer,null);
+});
