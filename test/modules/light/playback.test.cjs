@@ -14,3 +14,8 @@ test('rejects takeover and all other operations',()=>{
 test('rejects opaque, multipart and malformed upload bodies',()=>{
  for(const uploadData of [undefined,[{file:'x'}],[{bytes:Buffer.from('{')}],[{bytes:Buffer.from('{}')},{bytes:Buffer.from('{}')} ]])assert.equal(playbackRequest({url:origin+'/api/command',method:'POST',uploadData},origin,true),false);
 });
+
+test('accepts exact upstream ordinary scene playback envelope but never takeover',()=>{
+ const body={sceneId:'scene1',takeover:false,op:'play',editing:false,compact:true,revision:1,clientId:'client-1'};
+ assert.equal(request(body),true);assert.equal(request({...body,takeover:true}),false);assert.equal(request({...body,takeover:'false'}),false);
+});
