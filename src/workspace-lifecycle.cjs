@@ -4,7 +4,7 @@ class WorkspaceLifecycle{
  constructor(host,ids){this.host=host;this.ids=ids;this.blocks=new Set();this.rects={};this.closed=false;this.chain=Promise.resolve();this.revision=0;this.pendingUpdate=null;}
  enqueue(fn){const next=this.chain.catch(()=>{}).then(fn);this.chain=next;return next;}
  update(rects,size){if(this.closed)return Promise.resolve();this.rects=Object.fromEntries(this.ids.flatMap(id=>{const r=sanitize(rects?.[id],size);return r?[[id,r]]:[]}));this.revision++;if(!this.pendingUpdate){this.pendingUpdate=this.enqueue(async()=>{try{let revision;do{revision=this.revision;await this.reconcile();}while(revision!==this.revision&&!this.closed&&!this.blocks.size);}finally{this.pendingUpdate=null;}});}return this.pendingUpdate;}
- block(reason){this.blocks.add(reason);return this.enqueue(()=>this.host.suspendAll(reason));}
+ block(reason){this.blocks.add(reason);const suspension=this.host.suspendAll(reason);return this.enqueue(()=>suspension);}
  unblock(reason){this.blocks.delete(reason);return this.enqueue(()=>this.reconcile());}
  async reconcile(){if(this.closed||this.blocks.size)return;for(const id of this.ids){if(this.closed||this.blocks.size)return;if(!this.rects[id]){await this.host.hide(id);continue;}await this.host.mount(id);if(this.closed||this.blocks.size){await this.host.hide(id,'blocked');return;}if(!this.rects[id]){await this.host.hide(id);continue;}await this.host.show(id,this.rects[id]);if(this.closed||this.blocks.size){await this.host.hide(id,'blocked');return;}}}
  close(){if(this.closePromise)return this.closePromise;this.closed=true;this.closePromise=this.enqueue(()=>this.host.dispose());return this.closePromise;}
