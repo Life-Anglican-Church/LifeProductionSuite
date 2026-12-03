@@ -1,0 +1,1 @@
+const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('workspace',{load:()=>ipcRenderer.invoke('workspace:load'),save:value=>ipcRenderer.invoke('workspace:save',value)});
