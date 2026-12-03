@@ -2,6 +2,7 @@
 const dgram=require('node:dgram');
 const os=require('node:os');
 const net=require('node:net');
+const dns=require('node:dns/promises');
 const {normalizeHost}=require('./security.cjs');
 function parseReply(bytes,peer){
  try{
@@ -22,6 +23,14 @@ function broadcastTargets(interfaces=os.networkInterfaces()){
  }
  return [...targets];
 }
+async function rememberedTargets(origin,{lookup=dns.lookup,timeout=1500,signal}={}){
+ if(!origin||signal?.aborted)return [];
+ try{const u=new URL(origin),host=u.hostname;if(net.isIP(host))return net.isIPv4(host)?[host]:[];
+ const names=host.includes('.')?[host]:[host,host+'.local'];
+ let timer,abort;
+ try{return await Promise.race([Promise.all(names.map(n=>Promise.resolve().then(()=>lookup(n,{family:4,all:true})).catch(()=>[]))).then(groups=>[...new Set(groups.flat().map(x=>x.address).filter(net.isIPv4))]),new Promise(resolve=>{timer=setTimeout(()=>resolve([]),timeout);abort=()=>resolve([]);signal?.addEventListener('abort',abort,{once:true});})]);}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+ }catch{return [];}
+}
 function discover({duration=4200,signal,createSocket=()=>dgram.createSocket('udp4'),targets=broadcastTargets()}={}){
  return new Promise(resolve=>{
  if(signal?.aborted)return resolve([]);
@@ -34,4 +43,4 @@ function discover({duration=4200,signal,createSocket=()=>dgram.createSocket('udp
  try{socket.bind(0,'0.0.0.0',()=>{if(done)return;try{socket.setBroadcast(true);const send=()=>{for(const target of targets)socket.send(Buffer.from('{"service":"lifeac-discover"}'),47833,target,()=>{});};send();repeat=setInterval(send,900);}catch{finish();}});}catch{finish();}
  });
 }
-module.exports={discover,parseReply,broadcastTargets};
+module.exports={discover,parseReply,broadcastTargets,rememberedTargets};
