@@ -37,7 +37,7 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
     const fresh=await sample(e,signal);
     if(!authorized(e)||fresh.fingerprint!==expected){if(active(e))invalidate();return [0,'Show state changed; re-arm required'];}
     const result=await transport(config.address,route,{signal,allowCommand:true});
-    if(active(e)){if(result[0]<200||result[0]>=300)invalidate();else{snapshot=null;armed=false;publish();}}
+    if(active(e)){if(result[0]<200||result[0]>=300)invalidate();else{snapshot=null;publish();await poll();}}
     return result;
    }catch{if(active(e))invalidate();return [0,'Command unavailable'];}
   };
@@ -50,6 +50,8 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
  }
  return {configure,resume,suspend,disarm,arm,poll,command,observe,state,authorized,
   fingerprint:()=>snapshot?.fingerprint??null,
+  sessionToken:()=>epoch,
+  sessionSignal:()=>abort.signal,
   dispose(){if(disposed)return;disposed=true;suspend();config=null;}
  };
 }
