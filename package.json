@@ -1,0 +1,13 @@
+{
+  "name": "life-production-suite",
+  "version": "0.0.1",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0"
+  }
+}
