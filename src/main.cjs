@@ -1,5 +1,6 @@
 'use strict';
-const {app,BrowserWindow,ipcMain}=require('electron');const path=require('node:path');const fs=require('node:fs');const {normalize}=require('./layout.cjs');const {normalizePresets,builtins,validName}=require('./presets.cjs');
+const {app,BrowserWindow,ipcMain,powerMonitor}=require('electron');const path=require('node:path');const fs=require('node:fs');const {normalize}=require('./layout.cjs');const {normalizePresets,builtins,validName}=require('./presets.cjs');
+const {ModuleHost}=require('./module-host.cjs');const {createRegistry}=require('./registry.cjs');const {WorkspaceLifecycle}=require('./workspace-lifecycle.cjs');
 if(!app.requestSingleInstanceLock())app.quit();else{
  let win,file;
  function read(){try{return normalize(JSON.parse(fs.readFileSync(file,'utf8')))}catch{return normalize()}}
@@ -11,6 +12,14 @@ if(!app.requestSingleInstanceLock())app.quit();else{
  ipcMain.handle('presets:list',e=>{check(e);return list()});
  ipcMain.handle('presets:save',(e,name,layout)=>{check(e);if(!validName(name)||Object.hasOwn(builtins,name))throw Error('Invalid or reserved preset name');const p=readPresets();if(!Object.hasOwn(p,name)&&Object.keys(p).length>=30)throw Error('Preset limit reached');p[name]=normalize(layout);writePresets(p);return list()});
  ipcMain.handle('presets:delete',(e,name)=>{check(e);if(!validName(name))throw Error('Invalid name');const p=readPresets();delete p[name];writePresets(p);return list()});
+ const registry=createRegistry();const host=new ModuleHost(win,registry);const lifecycle=new WorkspaceLifecycle(host,Object.keys(registry));let closing=false;
+ ipcMain.handle('modules:geometry',(e,rects)=>{check(e);return lifecycle.update(rects,win.getContentSize())});
+ win.on('minimize',()=>void lifecycle.block('minimized'));win.on('restore',()=>void lifecycle.unblock('minimized'));
+ win.on('hide',()=>void lifecycle.block('hidden'));win.on('show',()=>void lifecycle.unblock('hidden'));
+ powerMonitor.on('lock-screen',()=>void lifecycle.block('locked'));powerMonitor.on('unlock-screen',()=>void lifecycle.unblock('locked'));
+ powerMonitor.on('suspend',()=>void lifecycle.block('suspended'));powerMonitor.on('resume',()=>void lifecycle.unblock('suspended'));
+ win.webContents.on('render-process-gone',()=>void lifecycle.block('shell-crash'));
+ win.on('close',e=>{if(closing)return;e.preventDefault();void lifecycle.close().finally(()=>{closing=true;if(!win.isDestroyed())win.close()})});
  win.loadFile(path.join(__dirname,'index.html'));});
  app.on('second-instance',()=>{if(win&&!win.isDestroyed()){if(win.isMinimized())win.restore();win.focus();}});
  app.on('window-all-closed',()=>app.quit());
