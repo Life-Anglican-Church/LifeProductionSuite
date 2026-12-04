@@ -1,17 +1,18 @@
-# LifeLIGHT integration contract (review required)
+# LifeLIGHT adapter integration contract
 
-Current adapter is intentionally connection-only. Do not enable production controls yet.
+## Current implementation
+Connection-only fallback, LAN and remembered-host discovery, explicit certificate trust, encrypted identity storage, embedded observation and separately confirmed restricted playback are implemented. Source checks passed at 1c3a352 (CI #143). Production registration remains a lead decision after runtime validation.
 
-## Shared host change requested
-The lead owns module-host.cjs. Introduce an optional per-module navigation predicate, default deny. For light, allow only the exact local entry and explicitly verified HTTPS origin, main frame only. Deny popups, external redirects and downloads. Do not relax sandbox, context isolation, node integration or permission denial. Keep the dedicated partition. No global certificate exception.
+## Shared host
+The approved synchronous verifiedOrigin() contract permits the exact verified HTTPS origin only while the adapter is active. Keep the dedicated partition, sandbox, context isolation, disabled Node integration and permission denial. No global certificate exception.
 
-## Activation
-Require explicit operator action before loading the host UI. Verify the certificate on every new connection; close existing sockets when changing trust. Electron certificate verification and caching must be tested against a rotated certificate, including OS-trusted but mismatched certificates. Never automatically arm on resume. Local IPC must remain unavailable to remote pages. Do not expose saved passwords to the remote renderer; use the host's existing login and session cookies pending review of credential integration.
+## Activation and authentication
+Explicit native confirmation is required before remote navigation or playback arming. The host login and session cookies retain upstream authentication and role enforcement. Dedicated browser storage is cleared on first activation and identity changes. No saved passwords are exposed to remote pages. Local IPC is sender/frame/entry scoped.
 
-## Suspension
-Block outgoing control requests synchronously, abort discovery and pending connection attempts, discard the remote document and its queued operations. Verify upstream preview lease cancellation semantics before enabling editing; merely blocking heartbeat is not equivalent to immediate preview cancellation. In-flight commands cannot be recalled. Never stop the independent DMX/MIDI host. Test hide, crash, disconnect and dispose, including WebSocket traffic if present. Keep remote control disabled until these conditions are satisfied.
+## Control boundary
+Armed requests permit play (takeover false only), hold and master (0..1), with strict operation-specific fields. Other commands including preview, blackout, hardware takeover and release remain blocked. The upstream UI may still display unsupported controls. Suspend synchronously revokes permission, aborts discovery and connection, discards the remote document and closes connections. Resume never arms. Already accepted server commands cannot be recalled. Never stop the independent lighting host.
 
-## Validation
-Run node --test test/modules/light/*.test.cjs, then Electron integration on Windows with a mock HTTPS host. Confirm local file loading, sender/frame checks, certificate pinning, partition isolation, navigation and request interception. No live lighting tests without operator approval.
+## Required runtime validation
+Use a mock HTTPS host on Windows Electron before production registration. Confirm local assets, IPC isolation, certificate rotation/cache invalidation, OS-trusted mismatched certificates, storage isolation, exact navigation, request uploadData interception, actual upstream payloads, suspend/crash/dispose and queued commands. Preview editing must remain disabled until authenticated lease cancellation and ordering are verified. No physical lighting tests without operator approval.
 
-No upstream source is bundled. Confirm licensing before copying upstream code. The current vault supports optional encrypted account storage but is not connected to login. DNS remembered-host discovery is not yet implemented.
+No upstream source is bundled. Confirm licensing before copying upstream code. The optional encrypted account vault is not wired to login.
