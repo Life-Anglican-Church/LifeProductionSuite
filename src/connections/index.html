@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Connections</title><link rel="stylesheet" href="style.css"><script defer src="renderer.js"></script>
+</head>
+<body>
+<header><div><h1>Connections</h1><p id="mode"></p></div><button id="switch-mode" type="button">Change mode…</button></header>
+<p id="notice" role="status"></p>
+<nav aria-label="Application"><button type="button" data-app="show">LifeSHOW</button><button type="button" data-app="switch">LifeSWITCH</button><button type="button" data-app="light">LifeLIGHT</button></nav>
+<main>
+<section id="show" hidden>
+ <h2>ProPresenter</h2><p data-status role="status"></p>
+ <form>
+  <label>API address <input name="address" required placeholder="http://presenter:50001" maxlength="512" spellcheck="false" autocomplete="off"></label>
+  <details><summary>Stage App and Remote settings</summary>
+   <div class="fields"><label>Stage App port <input name="stagePort" type="number" min="1" max="65535"></label>
+   <label>Stage App password <input name="stagePassword" type="password" autocomplete="off" maxlength="1024"></label>
+   <label>Remote port <input name="remotePort" type="number" min="1" max="65535"></label>
+   <label>Remote password <input name="remotePassword" type="password" autocomplete="off" maxlength="1024"></label></div>
+   <p>Blank passwords keep the protected values for the same host. Remote settings are saved for later validation. They do not enable control.</p>
+  </details>
+  <button type="submit" class="primary">Test and save</button>
+ </form>
+ <p>Use the API address and port in ProPresenter’s Network settings. The Stage App password is checked when you open a stage preview.</p>
+ <div class="actions"><button data-action="reconnect">Reconnect</button><button data-action="disconnect">Disconnect</button></div>
+</section>
+<section id="switch" hidden>
+ <h2>Booth remote</h2><p data-status role="status"></p>
+ <form>
+  <div class="fields"><label>Booth IPv4 address <input name="host" placeholder="192.168.1.99" required spellcheck="false" autocomplete="off"></label>
+  <label>Pairing code <input name="code" type="password" maxlength="32" autocomplete="off"></label></div>
+  <button type="submit" class="primary">Test and save</button>
+ </form>
+ <div class="actions"><button data-action="qr">Use pairing QR image…</button><button data-action="import">Import Windows pairing…</button></div>
+ <p>Open <strong>Pair a device</strong> from the LifeSWITCH Booth tray. Select a PNG screenshot of its QR, paste the code, or import the standalone remote’s protected settings from this Windows account. Use the trusted production LAN.</p>
+ <div class="actions"><button data-action="reconnect">Reconnect</button><button data-action="disconnect">Disconnect</button></div>
+</section>
+<section id="light" hidden>
+ <h2>Lighting host</h2><p data-status role="status"></p>
+ <form>
+  <label>HTTPS host <input name="address" required placeholder="lighting-pc:47832" maxlength="512" spellcheck="false" autocomplete="off"></label>
+  <button type="submit" class="primary">Verify certificate and save</button>
+ </form>
+ <div class="actions"><button data-action="discover">Find lighting hosts</button></div><ul id="hosts"></ul>
+ <p>Compare the displayed fingerprint with the host’s Settings, then sign in with your LifeLIGHT account in the workspace panel. A valid sign-in is remembered using Windows protected storage.</p>
+ <div class="actions"><button data-action="reconnect">Reconnect</button><button data-action="disconnect">Disconnect</button></div>
+</section>
+</main></body></html>

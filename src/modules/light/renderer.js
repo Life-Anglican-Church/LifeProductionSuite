@@ -25,3 +25,19 @@ form.addEventListener('submit',async event=>{
  catch{report('Host verification failed or was cancelled.');}finally{busy=false;buttons();button.disabled=false;}
 });
 api.remembered().then(host=>{if(host&&!address.value)address.value=host.origin;if(host?.simulator){address.readOnly=true;scan.closest('section').hidden=true;document.querySelector('main > p').textContent='Connect to the local lighting simulator.';playback.textContent='Arm simulator playback';document.querySelector('small').textContent='Simulator playback is restricted to scene, hold and master controls.';}}).catch(()=>{});
+
+api.remembered().then(info=>{
+ if(!info?.monitorOnly)return;
+ for(const section of document.querySelectorAll('main > section'))if(!section.contains(status))section.hidden=true;
+ observe.hidden=playback.hidden=true;
+ document.querySelector('small').hidden=true;
+ document.querySelector('main > p').textContent='Live monitor · Equipment control locked';
+ const refresh=async()=>{
+  try{
+   const state=await api.status();
+   report(!state.enabled&&info.origin?'Disconnected. Use Connections to reconnect.':state.diagnostic||(info.origin?'Connecting to the remembered lighting host. Use Connections to manage it.':'Open Connections to find and verify your lighting host.'));
+  }catch{report('Lighting monitor is suspended.');}
+ };
+ void refresh();
+ setInterval(refresh,1800);
+}).catch(()=>{});

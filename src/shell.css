@@ -9,3 +9,8 @@ main section{padding:0;overflow:hidden}
 #detached>div{display:flex;gap:6px;align-items:center}
 #detached{min-height:34px}
 #status{font-size:13px}
+
+@media(max-width:960px){
+ header{height:auto;min-height:54px;flex-wrap:wrap;gap:6px 12px;padding-block:6px}
+ header nav{flex-wrap:wrap}
+}

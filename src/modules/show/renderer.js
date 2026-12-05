@@ -1,16 +1,16 @@
 'use strict';
 const api=window.lifeShow,$=id=>document.getElementById(id);
-let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0,selectedScreen='',simulator=false;const thumbnailQueue=[],thumbnailCache=new Map();
+let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0,selectedScreen='',simulator=false,monitorOnly=false;const thumbnailQueue=[],thumbnailCache=new Map();
 const arr=x=>Array.isArray(x)?x:[],id=x=>x?.id??x,uid=x=>id(x)?.uuid??'',name=x=>id(x)?.name??'',safe=x=>typeof x==='string'&&/^[a-z0-9-]+$/i.test(x);
 const sameId=(a,b)=>typeof a==='string'&&typeof b==='string'&&!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
 const notice=x=>$('notice').textContent=x;
-const live=()=>state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$('pairing').hidden;
+const live=()=>!monitorOnly&&state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$('pairing').hidden;
 function controls(){
  const {active,cursor}=core();
  document.querySelectorAll('.slide').forEach(b=>{const same=!!slideSelection&&sameId(uid(active.playlist),slideSelection.playlist)&&sameId(uid(active.playlist_item||active.item),slideSelection.item)&&sameId(uid(cursor.presentation_id),slideSelection.target);b.dataset.locked=String(!same||b.dataset.safeSlide!=='true');b.classList.toggle('active',same&&Number(b.dataset.index)===cursor.index);});
- $('status').textContent=!state.visible?'Suspended':!state.configured?'Pair with ProPresenter':!state.connected?'Connection unavailable':state.armed?(simulator?'Simulator armed':'Live control'):(simulator?'Simulator · Monitor':'Monitor');
+ $('status').textContent=!state.visible?'Suspended':!state.configured?(monitorOnly?(state.enabled?'Waiting for ProPresenter':'Disconnected · Connections'):'Pair with ProPresenter'):!state.connected?'ProPresenter unavailable':monitorOnly?'ProPresenter · Monitor only':state.armed?(simulator?'Simulator armed':'Live control'):(simulator?'Simulator · Monitor':'Monitor');
  $('arm').textContent=state.armed?'Switch to monitor':simulator?'Arm simulator':'Enable live';
- $('arm').classList.toggle('live',!!state.armed);$('arm').disabled=!state.visible||busy||(!state.connected&&!state.armed);
+ $('arm').classList.toggle('live',!!state.armed);$('arm').hidden=monitorOnly;$('arm').disabled=monitorOnly||!state.visible||busy||(!state.connected&&!state.armed);
  document.querySelectorAll('[data-command],#logo').forEach(b=>b.disabled=!live()||b.dataset.locked==='true');
 }
 function button(label,route,locked=false,expectedItem){
@@ -137,7 +137,7 @@ $('logo').onclick=async()=>{if(!live())return;busy=true;controls();try{if(await 
 $('preview').onclick=async()=>{if(await api.stage($('stage-layout').value)!==true)notice('Stage preview unavailable');};
 $('preview-stop').onclick=async()=>{await api.closeStage();$('stage-image').hidden=true;};
 $('playlist-picker').onchange=e=>{selected=e.target.value;generation++;slideSelection=null;$('slides').replaceChildren();void refresh();};
-document.querySelectorAll('#remote [data-command]').forEach(b=>b.onclick=()=>send(b.dataset.command));
+document.querySelectorAll('footer [data-command]').forEach(b=>b.onclick=()=>send(b.dataset.command));
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;generation++;for(const x of document.querySelectorAll('main>section'))x.hidden=x.id!==tab;for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('active',x===b);if(tab!=='remote')void api.closeStage();void refresh();});
-api.status().then(s=>{state=s.state;config=s.config;simulator=!!s.simulator;$('settings').hidden=simulator;if(config){for(const k of ['address','remotePort','stagePort'])$('pair').elements[k].value=config[k]??'';}else $('pairing').hidden=false;controls();});
+api.status().then(s=>{state=s.state;config=s.config;simulator=!!s.simulator;monitorOnly=!!s.monitorOnly;document.body.classList.toggle('monitor',monitorOnly);$('settings').hidden=simulator||monitorOnly;if(config){for(const k of ['address','remotePort','stagePort'])$('pair').elements[k].value=config[k]??'';}else if(!monitorOnly)$('pairing').hidden=false;controls();});
 setInterval(()=>void refresh(),2500);

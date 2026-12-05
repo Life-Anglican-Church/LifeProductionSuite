@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('workspace', {
  moduleStatus: () => ipcRenderer.invoke('modules:list'),
  onModuleStatus: callback => ipcRenderer.on('modules:status', (_event, id, value) => callback(id, value)),
  geometry: rects => ipcRenderer.invoke('modules:geometry', rects),
+ mode: () => ipcRenderer.invoke('workspace:mode'),
+ connections: id => ipcRenderer.invoke('workspace:connections', id),
  load: () => ipcRenderer.invoke('workspace:load'),
  save: value => ipcRenderer.invoke('workspace:save', value),
  listPresets: () => ipcRenderer.invoke('presets:list'),

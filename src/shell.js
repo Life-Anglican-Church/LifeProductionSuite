@@ -5,7 +5,10 @@ let state={order:ids.slice(),split:.6,vertical:.5,locked:false},queue=Promise.re
 const moduleStatus = Object.create(null);
 const moving = new Set();
 const detachedBar = document.querySelector('#detached');
-let initialized = false;
+let initialized = false, mode='simulator';
+const modeLabel=()=>mode==='monitor'?'Live monitor · Controls locked':'Simulator preview';
+function connections(id){void window.workspace.connections(id).catch(()=>{status.textContent='Connections unavailable';});}
+document.querySelector('#connections').onclick=()=>connections();
 function action(text, label, callback) {
  const button = document.createElement('button');
  button.textContent = text;
@@ -31,9 +34,10 @@ const panels = Object.fromEntries(ids.map(id => {
  const toolbar = document.createElement('div');
  toolbar.className = 'panel-toolbar';
  const detach = action('Detach', 'Detach ' + names[id], () => move(id, true));
- const connection = id === 'light' ? action('Connection', 'Return to lighting connection', () => {
-  void window.workspace.lightConnection().catch(() => { status.textContent = 'Lighting connection unavailable'; });
- }) : null;
+ const connection = action('Connection', 'Open '+names[id]+' connection settings', () => {
+  if(id==='light'&&mode==='simulator')void window.workspace.lightConnection().catch(()=>{status.textContent='Lighting connection unavailable';});
+  else connections(id);
+ });
  toolbar.append(heading, detach);
  if (connection) toolbar.append(connection);
  const message = document.createElement('p');
@@ -55,7 +59,7 @@ const detachedControls = Object.fromEntries(ids.map(id => {
  return [id, {item, dock, retry}];
 }));
 const checks=Object.fromEntries(ids.map(id=>{const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';label.append(input,names[id]);modules.append(label);input.addEventListener('change',()=>{if(state.locked||moduleStatus[id]?.detached)return;if(input.checked)state.order.push(id);else if(state.order.length>1)state.order=state.order.filter(x=>x!==id);render();save()});return [id,input]}));
-function save(){const snapshot=JSON.parse(JSON.stringify(state));queue=queue.catch(()=>{}).then(()=>window.workspace.save(snapshot)).then(()=>{status.textContent='Layout saved · Simulator preview'}).catch(()=>{status.textContent='Layout could not be saved'})}
+function save(){const snapshot=JSON.parse(JSON.stringify(state));queue=queue.catch(()=>{}).then(()=>window.workspace.save(snapshot)).then(()=>{status.textContent='Layout saved · '+modeLabel()}).catch(()=>{status.textContent='Layout could not be saved'})}
 function place(el,x,y,w,h){Object.assign(el.style,{left:x+'px',top:y+'px',width:Math.max(0,w)+'px',height:Math.max(0,h)+'px'})}
 function divider(axis){const el=document.createElement('button');el.className='divider '+axis;el.setAttribute('aria-label',axis==='vertical'?'Resize primary panel':'Resize secondary panels');main.append(el);const key=axis==='vertical'?'split':'vertical';const clamp=v=>Math.max(.25,Math.min(.75,v));el.addEventListener('pointerdown',e=>{if(state.locked||e.button!==0)return;el.setPointerCapture(e.pointerId)});el.addEventListener('pointermove',e=>{if(!el.hasPointerCapture(e.pointerId)||state.locked)return;const r=main.getBoundingClientRect();state[key]=clamp(axis==='vertical'?(e.clientX-r.left)/r.width:(e.clientY-r.top)/r.height);render()});for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,()=>save());el.addEventListener('keydown',e=>{if(state.locked)return;const delta=axis==='vertical'?{ArrowLeft:-.025,ArrowRight:.025}[e.key]:{ArrowUp:-.025,ArrowDown:.025}[e.key];if(delta){e.preventDefault();state[key]=clamp(state[key]+delta);render();save()}});return el}
 const v=divider('vertical'),h=divider('horizontal');
@@ -128,8 +132,8 @@ reset.addEventListener('click', () => {
  render(); save();
 });
 window.workspace.onModuleStatus((id, value) => { moduleStatus[id] = value; render(); });
-Promise.all([window.workspace.load(), window.workspace.moduleStatus()]).then(([layout, statuses]) => {
- state = layout;
+Promise.all([window.workspace.load(), window.workspace.moduleStatus(), window.workspace.mode()]).then(([layout, statuses, kind]) => {
+ state = layout;mode=kind;status.textContent=modeLabel();
  for (const id of ids) moduleStatus[id] ??= statuses[id];
 }).catch(() => { status.textContent = 'Could not load layout'; }).finally(() => { initialized = true; render(); });
 

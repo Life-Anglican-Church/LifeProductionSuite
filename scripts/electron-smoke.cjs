@@ -120,7 +120,7 @@ async function run() {
  await eventually(async () => assert.equal(await module('show', 'document.querySelector("#stage-image").hidden'), false), 'simulated stage frame');
 
  assert.equal(await module('switch', 'window.lifeswitch.command("arm")'), true);
- await text(/LIVE CONTROL/, 'switch');
+ await text(/Armed/, 'switch');
  assert.equal(await module('switch', 'window.lifeswitch.command("cut")'), true);
  await text(/Lectern/, 'switch', '#program');
 

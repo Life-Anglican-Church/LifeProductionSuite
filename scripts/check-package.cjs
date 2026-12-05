@@ -8,6 +8,8 @@ const archive = process.argv[2] || 'dist/win-unpacked/resources/app.asar';
 const packaged = new Set(listPackage(archive).map(name => name.replace(/^[/\\]/, '').split(path.sep).join('/')));
 const required = [
  'src/main.cjs', 'src/index.html', 'src/preload.cjs', 'node_modules/ws/index.js',
+ 'src/connections.cjs', 'src/connections/index.html', 'src/connections/preload.cjs',
+ 'src/connections/renderer.js', 'src/connections/style.css', 'node_modules/jsqr/dist/jsQR.js',
  'src/preview/show.cjs', 'src/preview/switch.cjs', 'src/preview/light.cjs',
  'src/preview/fixture-cert.pem', 'src/preview/fixture-key.pem', 'src/preview/stage.jpg',
  'src/modules/show/controller.cjs', 'src/modules/show/socket.cjs',

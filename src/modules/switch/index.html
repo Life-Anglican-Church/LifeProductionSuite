@@ -1,5 +1,17 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'"><title>LifeSWITCH</title><link rel="stylesheet" href="style.css"></head>
-<body><header><h1>Life<span>SWITCH</span></h1><button id="pair">Connection</button></header><p id="status" role="status">Monitor only</p><section class="tallies"><article><small>PREVIEW</small><strong id="preview">—</strong></article><article><small>PROGRAM</small><strong id="program">—</strong></article></section><section id="sources" aria-label="Preview sources"></section><section class="actions"><button data-command="cut" disabled>CUT</button><button data-command="auto" disabled>AUTO</button><button data-command="dsk" disabled>DSK</button></section><button id="arm" disabled>Enable live control</button><button id="disarm" disabled>Disarm</button><p id="message" role="alert"></p>
+<body><header>
+ <div class="identity"><h1>Life<span>SWITCH</span></h1><p id="status" role="status">Monitor only</p></div>
+ <button class="lower-thirds" data-command="dsk" disabled>Lower Thirds</button>
+ <div class="header-actions"><button id="pair">Connection</button><button id="arm" disabled>Arm simulator</button><button id="disarm" disabled>Disarm</button></div>
+</header><main>
+ <p id="message" role="alert"></p>
+ <section class="buses" aria-label="Switcher output">
+  <article class="bus preview-bus"><small>PREVIEW</small><strong id="preview">—</strong></article>
+  <article class="bus program-bus"><small>PROGRAM</small><strong id="program">—</strong></article>
+  <div class="transitions" aria-label="Transitions"><button data-command="cut" disabled>CUT</button><button data-command="auto" disabled>AUTO</button></div>
+ </section>
+ <section class="source-panel"><h2>Select Preview</h2><div id="sources" aria-label="Preview sources"></div></section>
+</main>
 <dialog id="pairing"><form id="pair-form"><h2>Booth pairing</h2><label>IPv4 address<input id="host" required autocomplete="off"></label><label>Pairing code<input id="code" type="password" required autocomplete="off" maxlength="32"></label><p id="error" role="alert"></p><button type="submit">Pair</button><button type="button" id="cancel">Cancel</button></form></dialog>
-<dialog id="confirm"><form method="dialog"><h2>Enable live control?</h2><p>Commands may affect the live production. Confirm only when ready.</p><button value="cancel">Cancel</button><button value="arm">Enable</button></form></dialog><script src="renderer.js"></script></body></html>
+<dialog id="confirm"><form method="dialog"><h2>Arm switching simulator?</h2><p>This enables preview, lower thirds and transitions on the simulated switcher.</p><button value="cancel">Cancel</button><button value="arm">Enable</button></form></dialog><script src="renderer.js"></script></body></html>

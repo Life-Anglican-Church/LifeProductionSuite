@@ -1,1 +1,40 @@
-:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#151619;color:#eee;--accent:#ffae38;--panel:#22242a}*{box-sizing:border-box}body{margin:0}header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;background:#1b1c20}header strong{font-size:22px;margin-right:auto}header strong span{color:var(--accent)}output{font-size:12px;color:#c4c6cc}button,input,select{font:inherit;border:1px solid #484b52;border-radius:7px;padding:10px;background:#30323a;color:inherit}button{cursor:pointer}button:disabled{opacity:.38;cursor:default}button:not(:disabled):hover{border-color:var(--accent)}button.active{background:#593d1b;border-color:var(--accent)}button.live{background:#9b302d;border-color:#ff8b80}nav button{flex:1;min-width:65px}main,#pairing{padding:12px}article,form{background:var(--panel);border:1px solid #373941;border-radius:10px;padding:12px;margin-bottom:10px}h2{font-size:15px;margin:0 0 10px}p{white-space:pre-wrap;overflow-wrap:anywhere}label{display:grid;gap:5px;margin-bottom:10px;color:#ccc}input,select{width:100%;min-width:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;margin-bottom:10px}.stack{display:grid;gap:6px}.stack button{text-align:left}.slide{min-height:70px;white-space:pre-wrap;overflow-wrap:anywhere}.slide img,img{display:block;max-width:100%;border-radius:6px;margin:6px auto}#stage-image{width:100%;max-height:360px;object-fit:contain}[hidden]{display:none!important}#notice{color:var(--accent);min-height:1em}#current,#next{font-size:17px}#pairing form{max-width:540px;margin:auto}
+:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#171310;color:#f8eee4;--accent:#ffb85b;--surface:#211b16;--line:#48382b}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column}
+header,footer{background:var(--surface)}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line)}
+.wordmark{font-size:19px;letter-spacing:.035em;margin-right:auto}
+.wordmark span,h2{color:var(--accent)}
+output{font-size:12px;color:#e5cbad}
+button,input,select{font:inherit;border:1px solid #615041;border-radius:6px;padding:7px 10px;background:#332820;color:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.46;cursor:default}
+button:not(:disabled):hover,button:focus-visible{border-color:var(--accent)}
+button.active,button.primary{background:#50351c;border-color:#b87f3c}
+button.live{background:#8d302b;border-color:#ff8b80}
+main,#pairing{padding:8px;flex:1;min-width:0}
+article,form{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:10px}
+h2{font-size:12px;letter-spacing:.065em;text-transform:uppercase;margin:0 0 6px}
+p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+label{display:grid;gap:4px;margin-bottom:6px;color:#e5cbad}
+input,select{width:100%;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:8px}
+.cue-deck article:first-child{border-left:3px solid var(--accent)}
+.stack{display:grid;gap:5px}
+.stack button{text-align:left}
+.slide{min-height:44px;white-space:pre-wrap;overflow-wrap:anywhere}
+img{display:block;max-width:100%;border-radius:4px;margin:4px auto}
+#stage-image{width:100%;max-height:360px;object-fit:contain}
+#notice{color:var(--accent)}
+#notice:empty,#preview-status:empty{display:none}
+#current,#next{font-size:clamp(13px,3.8vw,20px);font-weight:600}
+#pairing form{max-width:540px;margin:auto}
+footer{position:sticky;bottom:0;border-top:1px solid var(--line);padding:6px}
+.transport,#tabs{display:flex;gap:5px;flex-wrap:wrap}
+.transport{margin-bottom:5px}
+.transport button,#tabs button{flex:1;min-width:max-content}
+.monitor .transport{display:none}
+.monitor #tabs button{font-size:12px}
+@media(max-width:380px){header,main{padding:6px}.grid{gap:5px}:not(#playlist)>.grid article{padding:6px}button{padding:6px}.grid:has(#items){grid-template-columns:1fr}}
+@media(min-width:620px){main{padding:12px}header,footer{padding:9px 12px}.cue-deck article{min-height:105px}#stage-layout{max-width:420px}}
