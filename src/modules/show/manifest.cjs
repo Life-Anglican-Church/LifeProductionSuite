@@ -81,7 +81,9 @@ function create({id,webContents},deps={}){
     const previous=config;
     const candidate={...value,address:address.includes('://')?address:'http://'+address};
     if(previous?.address===new URL(candidate.address).origin){
-     for(const field of ['remotePassword','stagePassword'])if(!candidate[field])candidate[field]=previous[field];
+     for(const [field,port] of [['remotePassword','remotePort'],['stagePassword','stagePort']]){
+      if(!candidate[field]&&candidate[port]===previous[port])candidate[field]=previous[field];
+     }
     }
     const next=validate(candidate);
     if(probe)throw Error('A ProPresenter check is in progress.');

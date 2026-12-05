@@ -8,6 +8,7 @@ const {join} = require('node:path');
 const {createServer} = require('node:http');
 const {createServer: createHttpsServer} = require('node:https');
 const {createCipheriv, createDecipheriv, randomBytes} = require('node:crypto');
+const {WebSocketServer} = require('ws');
 const {setTimeout: sleep} = require('node:timers/promises');
 
 const profile = fs.mkdtempSync(join(tmpdir(), 'life-monitor-smoke-'));
@@ -39,9 +40,9 @@ dialog.showOpenDialog = async () => ({canceled:!selectedFile,filePaths:selectedF
 
 const token = 'ab'.repeat(16);
 const lightingSession = 'cd'.repeat(32);
-const requests = {show:[],switch:[],light:[]};
+const requests = {show:[],stage:[],switch:[],light:[]};
 const servers = [];
-let boothAvailable = true, lightingServer;
+let boothAvailable = true, lightingServer, stageServer;
 const tls = name => ({
  cert:fs.readFileSync(join(__dirname,name+'-cert.pem')),
  key:fs.readFileSync(join(__dirname,name+'-key.pem'))
@@ -66,11 +67,30 @@ async function eventually(check, label, timeout = 14000) {
  throw Error(label,{cause:error});
 }
 async function fixtures() {
- const presenter = await listen(createServer((req,res)=>{
+ const presenterServer = createServer((req,res)=>{
   requests.show.push([req.method,req.url]);
   const routes = {'/version':{api_version:1},'/v1/playlist/active':{},'/v1/presentation/slide_index':{},'/v1/status/slide':{current:{text:'Live monitor cue'}}};
   json(res,Object.hasOwn(routes,req.url)?200:404,routes[req.url]??{});
- }));
+ });
+ stageServer = new WebSocketServer({server:presenterServer,path:'/stagedisplay'});
+ stageServer.on('connection', socket=>{
+  let authenticated=false, selected=false;
+  socket.on('message',raw=>{
+   const data=JSON.parse(raw);
+   requests.stage.push(data.acn);
+   if(data.acn==='ath'){
+    authenticated=data.ptl===610&&data.pwd==='test-stage-only';
+    socket.send(JSON.stringify({acn:'ath',ath:authenticated}));
+   }else if(authenticated&&data.acn==='asl'){
+    selected=true;
+    socket.send(JSON.stringify({acn:'asl',ary:[{uid:'main',nme:'LifeSHOW Main Preview'}]}));
+   }else if(authenticated&&selected&&data.acn==='fv'&&data.uid==='main'){
+    const frame=fs.readFileSync(join(__dirname,'../src/preview/stage.jpg')).toString('base64');
+    socket.send(JSON.stringify({RVLiveStream_action:'RVLiveStream_frameData',RVLiveStream_frameData:frame}));
+   }
+  });
+ });
+ const presenter=await listen(presenterServer);
  await listen(createServer((req,res)=>{
   requests.switch.push([req.method,req.url]);
   if(!boothAvailable)return json(res,503,{});
@@ -123,6 +143,10 @@ async function run() {
  assert.equal(await module('show','document.getElementById("arm").hidden'),true);
  const bytes = fs.readFileSync(join(profile,'modules','show','show-pairing.enc'));
  assert.ok(!bytes.includes('test-stage-only'));
+ await module('show','document.getElementById("preview").click()');
+ await eventually(async()=>assert.equal(await module('show','document.querySelector("#stage-image").hidden'),false),'authenticated stage socket delivers an image');
+ assert.deepEqual(requests.stage,['ath','asl','fv']);
+ await module('show','document.getElementById("preview-stop").click()');
 
  const invalid = await invoke('switch','configure',{host:'127.0.0.1',code:'ff'.repeat(16)});
  assert.equal(invalid.ok,false);
@@ -189,6 +213,7 @@ async function run() {
 }
 
 run().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
+ stageServer?.close();
  for(const server of servers){server.close();server.closeAllConnections();}
  try{fs.rmSync(profile,{recursive:true,force:true});}catch{}
  app.exit(process.exitCode||0);
