@@ -13,12 +13,12 @@ function createConnection({vault,inspect=inspectHost,approve}){
  const origin=normalizeHost(address),info=await inspect(origin,{signal:controller.signal});check();
  if(info.origin!==origin||! /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(info.fingerprint))throw Error('Invalid host identity');
  const remembered=vault.identity();
- if(remembered?.fingerprint!==info.fingerprint){
+ if(remembered?.fingerprint!==info.fingerprint||remembered?.origin!==origin){
  if(!await approve({origin,name:info.name,fingerprint:info.fingerprint,changed:!!remembered}))throw Error('Host trust declined');
  check();
  }
  if(vault.available())vault.trust(info);
- current={origin,name:info.name,fingerprint:info.fingerprint};return {...current};
+ current={origin,name:info.name,fingerprint:info.fingerprint,version:info.version??null};return {...current};
  }finally{busy=false;controller=null;}
  },
  cancel(){controller?.abort();generation++;current=null;},

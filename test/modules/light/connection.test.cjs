@@ -33,3 +33,8 @@ test('cancellation aborts the transport signal',async()=>{
  const {connection}=setup({inspect:(_origin,options)=>{signal=options.signal;return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));}});
  const pending=connection.connect('host');connection.cancel();await assert.rejects(pending);assert.equal(signal.aborted,true);assert.equal(connection.current,null);
 });
+test('same certificate on a different origin requires new explicit approval',async()=>{
+ const vault={identity:()=>({origin:'https://other:47832',fingerprint:pin}),available:()=>false};
+ const {connection}=setup({vault,approve:async()=>false});
+ await assert.rejects(connection.connect('host'),/declined/);
+});

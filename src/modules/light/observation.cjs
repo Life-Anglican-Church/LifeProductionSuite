@@ -1,15 +1,25 @@
 'use strict';
-// Initial embedded mode is observation-only. No command body inspection is
-// relied upon: every control endpoint is denied, even for administrators.
-function observationRequest(details,origin){
- try{
- const u=new URL(details.url);
- if(u.protocol!=='https:'||u.origin!==origin||u.username||u.password||u.hash)return false;
- if(details.method==='POST')return u.pathname==='/api/login'&&!u.search;
- if(details.method!=='GET'&&details.method!=='HEAD')return false;
- if(u.pathname.includes('%')||u.pathname.includes('\\'))return false;
- if(u.pathname.startsWith('/api/'))return ['/api/hello','/api/state','/api/events'].includes(u.pathname);
- return u.pathname==='/'||/^\/[a-zA-Z0-9_./-]+\.(html|js|css|jpg|png|ico)$/.test(u.pathname);
- }catch{return false;}
+const {jsonUpload} = require('./playback.cjs');
+
+function observationRequest(details, origin) {
+ try {
+  const u = new URL(details.url);
+  if (u.protocol !== 'https:' || u.origin !== origin || u.username || u.password || u.hash) return false;
+  if (details.method === 'POST') {
+   if (u.pathname !== '/api/login' || u.search) return false;
+   const login = jsonUpload(details, 16 * 1024);
+   return !!login && Object.keys(login).length === 2 && typeof login.name === 'string' &&
+    login.name.length <= 256 && typeof login.password === 'string' && login.password.length <= 4096;
+  }
+  if (!['GET', 'HEAD'].includes(details.method) || u.pathname.includes('%')) return false;
+  if (u.pathname.startsWith('/api/')) {
+   if (u.pathname === '/api/events') {
+    const query = [...u.searchParams];
+    return !query.length || query.length === 1 && query[0][0] === 'clientId' && /^[\w.-]{1,128}$/.test(query[0][1]);
+   }
+   return !u.search && ['/api/hello','/api/state'].includes(u.pathname);
+  }
+  return u.pathname === '/' || /^\/[a-zA-Z0-9_./-]+\.(html|js|css|jpg|png|ico)$/.test(u.pathname);
+ } catch { return false; }
 }
-module.exports={observationRequest};
+module.exports = {observationRequest};

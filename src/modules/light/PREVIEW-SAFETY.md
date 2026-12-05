@@ -1,12 +1,9 @@
-# Preview safety audit
+# Preview safety and integration proposal
 
-Upstream pin: 6dac12fdcc724a7fc3fd9a718169c1824e062856.
-Source: src/server.mjs lines 31-32, 75-76, 88, 188-198, 222.
+Reviewed against LifeLight `6dac12fdcc724a7fc3fd9a718169c1824e062856`: `src/server.mjs` (lease, `/api/command` queue, cancellation and expiry) and `web/app.js` (edit flow, debounced changes, save and heartbeat).
 
-Preview ownership combines session CSRF and clientId. Preview and heartbeat set a 45-second lease. The expiry timer runs every second. cancelPreview checks ownership before restoring output. Requests accepted by the server are serialized; closing a client does not revoke already accepted commands.
+The preview owner is the upstream session CSRF identity plus the page's `clientId`. The authenticated command endpoint checks the upstream session cookie and CSRF header. A successful preview sets a 45-second lease, extended by the 15-second browser heartbeat. The server serializes accepted mutations. Its periodic lease expiry eventually rolls back unsaved preview output.
 
-Recommended staged integration: initially allow only explicitly audited playback commands; reject preview acquisition, heartbeat, editing, mobile control and unknown mutations at the request boundary. Host login and logout must be audited separately. Do not rely on hiding UI controls. Full editing requires a trusted cleanup path with the exact owning client identity and authenticated session, ordered after accepted preview operations. Never cancel another operator's preview or release host output.
+The adapter blocks preview acquisition, heartbeat, writes, save and cancellation. A client-side disconnect or withholding further heartbeats cannot guarantee prompt rollback. An Electron request admitted at the header check can still be in flight when suspension closes the Chromium connection. A separate cleanup request might reach the host's serial queue before a late preview request. Sending an unconditional cancellation would also be unsafe because the desk or another controller may own the preview.
 
-If cleanup cannot be confirmed, report the failure and retain the connection-only fallback. Lease expiry is a fallback, not immediate cancellation. No upstream changes or production activation authorized by this audit.
-
-Approved shared navigation commits: 54074019c52324b48013f0fe56fc80a5e8320320, 30ac0629e291797ce38d7a647a29eefc8bc1be26, 413a03b2c666adad742c0d69bef6a29a0a23b18b.
+To enable this safely in a future change, the lead should arrange an authenticated, adapter-controlled preview channel in which all preview mutations and cancellation have a common ordering guarantee. One design is a host-side fence keyed by authenticated owner and generation, advanced by cancellation inside the host serial queue. Reject old-generation commands even if they arrive after cancellation. Bound confirmation and report failures, preserve unsaved drafts separately, and never cancel a preview owned by another controller. The current adapter keeps live preview disabled while upstream cancellation and ownership cannot be verified across disconnects and renderer failures.

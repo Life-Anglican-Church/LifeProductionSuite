@@ -10,7 +10,9 @@ function normalizeHost(value) {
  if(!/^https:\/\/[^/?#]+\/?$/i.test(input))throw Error('Use an HTTPS host without a path');
  const authority=input.split('://')[1]?.split('/')[0]||'';
  if(u.protocol!=='https:' || u.username || u.password || u.pathname!=='/' || u.search || u.hash) throw Error('Use an HTTPS host without a path');
- if(!u.port && !/:443$/.test(authority)) u.port='47832';
+ const rawPort=authority.match(/:(\d+)$/)?.[1];
+ if(authority.endsWith(':')) throw Error('Enter a valid HTTPS port');
+ if(!u.port && Number(rawPort)!==443) u.port='47832';
  return u.origin;
 }
 function inspectHost(address,{get=https.get,timeout=5000,signal}={}) {
@@ -28,7 +30,10 @@ function inspectHost(address,{get=https.get,timeout=5000,signal}={}) {
    res.on('end',()=>{try{
     const info=JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if(res.statusCode!==200 || info.service!=='lifeac-lighting' || !cert?.raw) throw Error('Incompatible lighting host');
-    resolve({origin,name:typeof info.name==='string'?info.name.slice(0,128):'',fingerprint:new X509Certificate(cert.raw).fingerprint256});
+    const presented=new X509Certificate(cert.raw);
+    if(!validCertificate(presented))throw Error('Lighting certificate has expired or is not yet valid');
+    resolve({origin,name:typeof info.name==='string'?info.name.slice(0,128):'',fingerprint:presented.fingerprint256,
+     version:typeof info.version==='string'?info.version.slice(0,64):null});
    }catch(e){reject(e);}});
   });
   timer=setTimeout(()=>req.destroy(Error('Lighting host probe timed out')),timeout);
@@ -40,8 +45,11 @@ function inspectHost(address,{get=https.get,timeout=5000,signal}={}) {
 }
 // The probe above sends no credentials. All subsequent traffic must use the
 // explicitly approved certificate, including when the OS trusts another one.
+function validCertificate(cert,now=Date.now()){
+ return Date.parse(cert.validFrom)<=now && now<Date.parse(cert.validTo);
+}
 function matchesPin(cert,pin){
- try{return typeof pin==='string' && new X509Certificate(cert).fingerprint256===pin;}catch{return false;}
+ try{const parsed=new X509Certificate(cert);return typeof pin==='string'&&parsed.fingerprint256===pin&&validCertificate(parsed);}catch{return false;}
 }
 function allowRequest({url,method},origin,armed){
  try{const u=new URL(url);if(u.origin!==origin || u.username || u.password)return false;

@@ -41,3 +41,7 @@ test('canonical probe preserves port 443',async()=>{
  await assert.rejects(inspectHost('https://host',{get}),/mock/);
  assert.equal(requested,'https://host/api/hello');
 });
+test('explicit padded default HTTPS port is retained and empty ports are rejected',()=>{
+ assert.equal(normalizeHost('example.com:00443'),'https://example.com');
+ assert.throws(()=>normalizeHost('example.com:'));
+});
