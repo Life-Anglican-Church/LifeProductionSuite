@@ -34,7 +34,7 @@ async function start() {
  const boundsFile = path.join(root, 'detached-positions.json');
  let layout = normalize(read(layoutFile));
  const positions = Object.assign(Object.create(null), read(path.join(root, 'detached-bounds.json')), read(boundsFile));
- const registry = await createRegistry();
+ const registry = createRegistry();
  const win = new BrowserWindow({width: 1440, height: 900, minWidth: 760, minHeight: 500, show: false,
   title: 'Life Production Suite — Simulator Preview', backgroundColor: '#151820',
   webPreferences: {...webPreferences, preload: path.join(__dirname, 'preload.cjs')}});
@@ -244,7 +244,7 @@ else {
  workspace.catch(() => { console.error('Unable to start Life Production Suite'); app.exit(1); });
  app.on('second-instance', () => {
   void workspace.then(({win}) => {
-   if (!win.isDestroyed()) { win.show(); win.focus(); }
+   if (!win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   }).catch(() => {});
  });
  app.on('window-all-closed', () => app.quit());

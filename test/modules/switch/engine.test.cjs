@@ -62,3 +62,18 @@ test('missing command acknowledgement fails closed',async t=>{
  const original=e.request;e.request=(...args)=>args[3]==='arm'?Promise.resolve({}):original(...args);
  assert.equal(await e.command('arm'),false);assert.equal(e.armed,false);
 });
+
+test('suspension prevents a queued command from reaching the booth', async t => {
+ const {engine, calls} = fixture();
+ t.after(() => engine.suspend());
+ await ready(engine);
+ assert.equal(await engine.command('arm'), true);
+ await engine.poll;
+ const command = engine.command('cut');
+ const suspension = engine.suspend();
+ assert.equal(engine.snapshot().armed, false);
+ assert.equal(await command, false);
+ await suspension;
+ assert.equal(calls.filter(call => call.action === 'cut').length, 0);
+ assert.equal(calls.filter(call => call.action === 'disarm').length, 1);
+});

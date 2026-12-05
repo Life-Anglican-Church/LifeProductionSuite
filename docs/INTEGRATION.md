@@ -12,7 +12,7 @@ The integration branch merges these remote heads. Each matched the revision supp
 ## Verification coverage
 
 - Node tests cover layout and display placement, preset normalization, detached-window coordination, credential storage interfaces, adapter protocol validation, scoped IPC, request filters, session invalidation and cancellation. Mock HTTP and socket tests cover authentication, connection and command failures, no retries and denial of stale operations.
-- Electron smoke tests mount all three modules, exercise workspace resizing and locking, verify presets and detached geometry persistence, reparent the same view repeatedly, synthesize lock/sleep transitions and force a renderer crash. Chromium connects to the loopback lighting fixture using a verified certificate and enforces login, request payload and remote-preload restrictions.
+- Electron smoke tests mount all three modules, exercise workspace resizing and locking, verify presets and detached geometry persistence, reparent the same view repeatedly, synthesize lock/sleep transitions and force a renderer crash. Chromium connects to the loopback lighting fixture using a verified certificate and enforces login, request payload and remote-preload restrictions. Runtime assertions also cover isolated lighting startup failure, certificate changes before and during activation, rejected frame navigation and canceled redirects.
 - The Windows workflow runs the same tests, inspects the packaged files and installs and launches the generated NSIS installer. Review the result for the current commit. Physical monitor and power events and physical production-equipment acceptance remain manual gates.
 
 ## Remaining release decisions

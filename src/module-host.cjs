@@ -103,7 +103,7 @@ class ModuleHost {
   entry.want = true;
   const epoch = ++entry.epoch;
   const current = () => epoch === entry.epoch && !this.closed && !entry.failed && !entry.removed;
-  entry.resume = Promise.allSettled([entry.resume, entry.suspension]).then(async () => {
+  entry.resume = Promise.all([entry.resume, entry.suspension]).then(async () => {
    if (!current()) return;
    await entry.adapter.resume();
    if (current()) entry.view.setVisible(true);

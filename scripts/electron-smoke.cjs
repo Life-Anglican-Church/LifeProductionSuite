@@ -1,10 +1,11 @@
 'use strict';
 
-const {app, dialog, powerMonitor} = require('electron');
+const {app, BrowserWindow, dialog, powerMonitor} = require('electron');
 const assert = require('node:assert/strict');
 const {mkdtempSync, readFileSync, rmSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const {join} = require('node:path');
+const {createServer: createHttpServer} = require('node:http');
 const {setTimeout: sleep} = require('node:timers/promises');
 
 const profile = mkdtempSync(join(tmpdir(), 'life-suite-smoke-'));
@@ -20,9 +21,15 @@ dialog.showMessageBox = async (_parent, options) => {
 const https = require('node:https');
 const createServer = https.createServer;
 let lightingServer;
+let failFirstLightingStart = true;
 https.createServer = (...args) => {
- lightingServer = createServer(...args);
- return lightingServer;
+ const server = createServer(...args);
+ if (failFirstLightingStart) {
+  failFirstLightingStart = false;
+  server.listen = () => { queueMicrotask(() => server.emit('error', Error('Simulated bind failure'))); return server; };
+ }
+ lightingServer = server;
+ return server;
 };
 const {workspace} = require('../src/main.cjs');
 async function eventually(assertion, label) {
@@ -37,6 +44,47 @@ async function eventually(assertion, label) {
  throw Error(label);
 }
 
+async function verifyNavigationEvents() {
+ const hits = [];
+ const fixture = createHttpServer((req, res) => {
+  hits.push(req.url);
+  if (req.url === '/redirect') {
+   res.writeHead(302, {Location: '/forbidden'});
+   return res.end();
+  }
+  res.end('<!doctype html><title>Navigation fixture</title>');
+ });
+ await new Promise((resolve, reject) => {
+  fixture.once('error', reject);
+  fixture.listen(0, '127.0.0.1', resolve);
+ });
+ const origin = 'http://127.0.0.1:' + fixture.address().port;
+ const browser = new BrowserWindow({show: false, webPreferences: {
+  sandbox: true, contextIsolation: true, nodeIntegration: false
+ }});
+ const {deniedNavigation} = require('../src/module-host.cjs');
+ const attempts = [];
+ deniedNavigation(browser.webContents, (url, main) => {
+  attempts.push({url, main});
+  return main && url === origin + '/redirect';
+ });
+ try {
+  await browser.loadURL(origin + '/');
+  await browser.webContents.executeJavaScript(
+   "document.body.appendChild(Object.assign(document.createElement('iframe'),{src:'/frame'}));void 0");
+  await eventually(() => assert.ok(attempts.some(x => x.url === origin + '/frame' && !x.main)), 'frame navigation event signature');
+  await browser.webContents.executeJavaScript("setTimeout(()=>location.href='/redirect',0);void 0");
+  await eventually(() => assert.ok(attempts.some(x => x.url === origin + '/forbidden' && x.main)), 'redirect event signature');
+  assert.ok(hits.includes('/redirect'));
+  assert.ok(!hits.includes('/frame'));
+  assert.ok(!hits.includes('/forbidden'));
+ } finally {
+  browser.destroy();
+  fixture.close();
+  fixture.closeAllConnections();
+ }
+}
+
 async function run() {
  const {win, host, detached, shutdown} = await workspace;
  const shell = code => win.webContents.executeJavaScript(code);
@@ -49,7 +97,10 @@ async function run() {
 
  await text(/Simulator.*Monitor/, 'show');
  await text(/Simulator.*Monitor/, 'switch');
+ await eventually(async () => assert.equal((await shellCall('moduleStatus')).light.phase, 'failed'), 'lighting startup failure isolated');
+ await shellCall('retry', 'light');
  await text(/Not connected/, 'light');
+ await verifyNavigationEvents();
  assert.deepEqual([...host.entries.keys()].sort(), ['light', 'show', 'switch']);
  assert.equal(await module('light', 'typeof require + ":" + typeof window.workspace'), 'undefined:undefined');
  assert.equal(await module('show', 'typeof window.lifeLight'), 'undefined');
@@ -77,8 +128,17 @@ async function run() {
  win.setSize(1100, 720);
  await eventually(() => assert.notEqual(showEntry.bounds.width, old), 'module bounds after resize');
  const layout = await shellCall('load');
- await shellCall('savePreset', 'Sunday preview', layout);
- assert.ok((await shellCall('listPresets')).custom['Sunday preview']);
+ await shell('document.querySelector("#savePreset").click()');
+ await eventually(async () => assert.equal(await shell('document.querySelector("#presetDialog").open'), true), 'preset dialog above native views');
+ assert.equal(showEntry.want, false);
+ assert.equal(videoEntry.want, false);
+ await shell('document.querySelector("#presetName").value="Sunday preview";document.querySelector("#confirmPreset").click()');
+ await eventually(async () => assert.ok((await shellCall('listPresets')).custom['Sunday preview']), 'named preset saved');
+ await eventually(async () => assert.equal(await shell('document.querySelector("#presetDialog").open'), false), 'preset dialog closes');
+ await shell('document.querySelector("#focus").value="switch";document.querySelector("#focus").dispatchEvent(new Event("change"))');
+ await eventually(async () => assert.equal((await shellCall('load')).order[0], 'switch'), 'primary layout persisted');
+ await shell('document.querySelector("#applyPreset").click()');
+ await eventually(async () => assert.equal((await shellCall('load')).order[0], 'show'), 'saved preset recalled');
 
  for (let i = 0; i < 3; i++) {
   assert.equal(await shellCall('detach', 'switch'), true);

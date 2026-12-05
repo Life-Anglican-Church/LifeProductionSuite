@@ -18,6 +18,12 @@ Run Electron tests on Windows with a desktop session or Linux with an X display.
 
 The app identifier and product name match the earlier preview. NSIS installs per user and creates a Start menu entry. The installer leaves Electron's user-data directory in place across upgrades. Existing layout and preset files remain compatible. Legacy detached bounds are read as a fallback. Windows never detach automatically at startup.
 
+## Open the simulators
+
+- LifeSHOW opens with a sample Sunday playlist. Review the current and next slides, then use **Arm simulator** to try slide selection and logo control. Open **Stage** to select the sample screen and monitor its layout, or use **Start preview** on the Remote tab.
+- LifeSWITCH opens in monitor mode. Use **Arm**, confirm, select a preview input and use **CUT** or **AUTO** to send that selection to the simulated program output.
+- LifeLIGHT starts disconnected. Select **Verify host** and confirm the loopback fixture certificate. Choose **Open read-only host** or **Arm simulator playback**, then sign in as the demo operator. Use **Connection** in the docked panel or **Return to connection** in the detached window menu to exit and disarm.
+
 ## Operator verification
 
 1. Install on a non-production Windows x64 workstation. Verify the Start menu shortcut, branding, standard Windows permission behavior and clean uninstallation. Install over an older preview and confirm workspace settings survive.
