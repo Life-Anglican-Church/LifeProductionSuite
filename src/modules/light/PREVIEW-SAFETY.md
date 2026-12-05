@@ -1,0 +1,9 @@
+# Preview safety and integration proposal
+
+Reviewed against LifeLight `6dac12fdcc724a7fc3fd9a718169c1824e062856`: `src/server.mjs` (lease, `/api/command` queue, cancellation and expiry) and `web/app.js` (edit flow, debounced changes, save and heartbeat).
+
+The preview owner is the upstream session CSRF identity plus the page's `clientId`. The authenticated command endpoint checks the upstream session cookie and CSRF header. A successful preview sets a 45-second lease, extended by the 15-second browser heartbeat. The server serializes accepted mutations. Its periodic lease expiry eventually rolls back unsaved preview output.
+
+The adapter blocks preview acquisition, heartbeat, writes, save and cancellation. A client-side disconnect or withholding further heartbeats cannot guarantee prompt rollback. An Electron request admitted at the header check can still be in flight when suspension closes the Chromium connection. A separate cleanup request might reach the host's serial queue before a late preview request. Sending an unconditional cancellation would also be unsafe because the desk or another controller may own the preview.
+
+To enable this safely in a future change, the lead should arrange an authenticated, adapter-controlled preview channel in which all preview mutations and cancellation have a common ordering guarantee. One design is a host-side fence keyed by authenticated owner and generation, advanced by cancellation inside the host serial queue. Reject old-generation commands even if they arrive after cancellation. Bound confirmation and report failures, preserve unsaved drafts separately, and never cancel a preview owned by another controller. The current adapter keeps live preview disabled while upstream cancellation and ownership cannot be verified across disconnects and renderer failures.
