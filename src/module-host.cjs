@@ -6,7 +6,7 @@ const {allowNavigation} = require('./navigation-policy.cjs');
 
 function deniedNavigation(contents, permit) {
  contents.setWindowOpenHandler(() => ({action: 'deny'}));
- // Electron 39 supplies the navigation details on the first event argument.
+ // Electron supplies the navigation details on the first event argument.
  contents.on('will-navigate', event => {
   if (!permit(event.url, true)) event.preventDefault();
  });

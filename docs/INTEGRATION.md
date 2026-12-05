@@ -18,3 +18,5 @@ The integration branch merges these remote heads. Each matched the revision supp
 ## Remaining release decisions
 
 Production registration is disabled. The initial deliverable is intended for offline operator testing with simulated equipment. Upstream services, authentication and hardware ownership remain independent. Live hardening includes approved licence review for any future bundled upstream code, isolated transport deployment for the plaintext booth protocol, Windows device validation, upstream protocol checks with spare or isolated equipment and a signed release process. See [Windows simulator preview](BUILD.md) for the complete acceptance checklist.
+
+Preview 2 pins Electron 45.6.1. The full npm audit no longer lists Electron runtime advisories. It still reports advisories in the packaging dependency tree, including node-tar. The preview workflow builds from the committed lockfile and uses fixed build inputs. Review the packaging toolchain again before approving a signed production release.

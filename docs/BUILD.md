@@ -1,10 +1,10 @@
 # Windows simulator preview
 
-Life Production Suite 0.1.0-preview.1 is an offline simulator build. The workspace mounts the three adapters with simulated equipment. LifeSHOW uses in-process HTTP response and authenticated socket fixtures. LifeSWITCH uses an authenticated in-process booth with an exclusive expiring lease. LifeLIGHT runs a loopback HTTPS host through the real Chromium partition, certificate verifier and request filter. The bundled TLS certificate and public fixture key are for this disposable host. Production registration is disabled in the distributable.
+Life Production Suite 0.1.0-preview.2 is an offline simulator build. The workspace mounts the three adapters with simulated equipment. LifeSHOW uses in-process HTTP response and authenticated socket fixtures. LifeSWITCH uses an authenticated in-process booth with an exclusive expiring lease. LifeLIGHT runs a loopback HTTPS host through the real Chromium partition, certificate verifier and request filter. The bundled TLS certificate and public fixture key are for this disposable host. Production registration is disabled in the distributable.
 
 ## Build and verify
 
-Use Node.js 22 and npm. From the repository root:
+Use Node.js 22.12 or newer in the Node 22 line and npm. From the repository root:
 
 ```sh
 npm ci

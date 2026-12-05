@@ -1,6 +1,6 @@
 {
   "name": "life-production-suite",
-  "version": "0.1.0-preview.1",
+  "version": "0.1.0-preview.2",
   "private": true,
   "main": "src/main.cjs",
   "scripts": {
@@ -11,7 +11,7 @@
     "verify:package": "node scripts/check-package.cjs"
   },
   "devDependencies": {
-    "electron": "^39.0.0",
+    "electron": "45.6.1",
     "electron-builder": "^26.0.12"
   },
   "productName": "Life Production Suite",

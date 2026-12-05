@@ -1,8 +1,9 @@
 # Life Production Suite
-Unified Windows workspace for LifeLIGHT, LifeSHOW and LifeSWITCH.
 
-Offline workspace prototype: select a primary panel, show/hide modules, resize with draggable or keyboard-operated dividers, lock the layout, reset, and persist the current arrangement locally. No production connections or commands are implemented yet.
+A Windows desktop workspace for LifeSHOW, LifeSWITCH and LifeLIGHT. Arrange the panels, save named workspaces, lock a layout or detach each app to another monitor. Closing a detached window returns the same app to the workspace and remembers its window position.
 
-Run with Node.js and npm: `npm install`, `npm test`, `npm start`.
+The preview connects to simulators. Start in monitor mode and use the individual app controls to arm simulated playback or switching. The preview has no production equipment registration.
 
-See [architecture and release gates](docs/ARCHITECTURE.md). Existing standalone repositories are unchanged.
+Use Node.js 22.12 or newer in the Node 22 line. Run `npm ci`, `npm test` and `npm start`. Download the unsigned installer from the latest successful Windows preview workflow for the integration branch.
+
+See the [build and operator verification guide](docs/BUILD.md), the [integration handover](docs/INTEGRATION.md) and the [architecture](docs/ARCHITECTURE.md).
