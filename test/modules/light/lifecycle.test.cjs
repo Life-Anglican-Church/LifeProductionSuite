@@ -5,14 +5,14 @@ const {pathToFileURL}=require('node:url');
 const manifest=require('../../../src/modules/light/manifest.cjs');
 const origin='https://lighting:47832',host={origin,fingerprint:'AA:'.repeat(31)+'AA'};
 function fixture({confirm=async()=>({response:1})}={}){
- const handlers=new Map();let filter,url=pathToFileURL(manifest.entry).href,current=null,clears=0;
- const session={setCertificateVerifyProc(){},webRequest:{onBeforeRequest(fn){filter=fn;}},async closeAllConnections(){},async clearStorageData(){clears++;}};
+ const handlers=new Map();let filter,verifier,url=pathToFileURL(manifest.entry).href,current=null,clears=0;
+ const session={setCertificateVerifyProc(fn){verifier=fn;},webRequest:{onBeforeRequest(fn){filter=fn;}},async closeAllConnections(){},async clearStorageData(){clears++;}};
  const wc=Object.assign(new EventEmitter(),{session,mainFrame:{},getURL:()=>url,isDestroyed:()=>false,stop(){},async loadFile(){url=pathToFileURL(manifest.entry).href;},async loadURL(u){url=u;}});
  const electron={app:{getPath:()=>'.'},ipcMain:{handle:(k,v)=>handlers.set(k,v),removeHandler:k=>handlers.delete(k)},dialog:{showMessageBox:confirm}};
  const adapter=manifest.create({webContents:wc},{electron,createVault:()=>({identity:()=>null}),createConnection:()=>({get current(){return current;},async connect(){return current=host;},cancel(){current=null;},dispose(){current=null;}})});
  const invoke=(name,...args)=>handlers.get('light:'+name)({sender:wc,senderFrame:wc.mainFrame},...args);
  const allowed=()=>{let result;filter({url:origin+'/api/command',method:'POST',uploadData:[{bytes:Buffer.from(JSON.stringify({op:'play',sceneId:'one',takeover:false}))}]},r=>result=!r.cancel);return result;};
- return {adapter,invoke,allowed,handlers,wc,clears:()=>clears};
+ return {adapter,invoke,allowed,handlers,wc,clears:()=>clears,verify:request=>{let result;verifier(request,r=>result=r);return result;}};
 }
 test('explicit playback activation and synchronous suspend revoke commands',async()=>{
  const f=fixture();await f.adapter.mount({});await f.adapter.resume();await f.invoke('connect',origin);
@@ -42,4 +42,11 @@ test('renderer crash immediately revokes playback and navigation',async()=>{
  const f=fixture();await f.adapter.mount({});await f.adapter.resume();await f.invoke('connect',origin);await f.invoke('activate','playback');
  assert.equal(f.allowed(),true);f.wc.emit('render-process-gone');assert.equal(f.allowed(),false);assert.equal(f.adapter.verifiedOrigin(),null);
  await f.adapter.dispose();assert.equal(f.wc.listenerCount('render-process-gone'),0);
+});
+
+test('certificate callback denies absent certificates and unrelated hosts',async()=>{
+ const f=fixture();await f.adapter.mount({});await f.adapter.resume();await f.invoke('connect',origin);
+ assert.equal(f.verify({hostname:'lighting'}),-2);await f.invoke('activate');
+ assert.equal(f.verify({hostname:'lighting'}),-2);assert.equal(f.verify({hostname:'other',certificate:{data:'invalid'}}),-2);
+ await f.adapter.suspend();assert.equal(f.verify({hostname:'lighting'}),-2);await f.adapter.dispose();
 });
