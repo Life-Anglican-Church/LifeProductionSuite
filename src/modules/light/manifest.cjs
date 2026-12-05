@@ -27,10 +27,10 @@ function create({webContents:wc},dependencies={}){
  }
  async function local(){if(!wc.isDestroyed())await wc.loadFile(entry);}
  function disarm(){remote=false;gate.disarm();scan?.abort();connection.cancel();}
- function rendererFailed(){disarm();void session.closeAllConnections().catch(()=>{});}
+ function rendererFailed(){gate.suspend();disarm();void session.closeAllConnections().catch(()=>{});}
  function verifyCertificate(request,callback){
  const host=connection.current;
- callback(host&&verifiedOrigin()===host.origin&&request.hostname===new URL(host.origin).hostname.replace(/^\[|\]$/g,'')&&matchesPin(request.certificate.data,host.fingerprint)?0:-2);
+ callback(host&&verifiedOrigin()===host.origin&&request.hostname===new URL(host.origin).hostname.replace(/^\[|\]$/g,'')&&matchesPin(request.certificate?.data,host.fingerprint)?0:-2);
  }
  return {
  verifiedOrigin,
