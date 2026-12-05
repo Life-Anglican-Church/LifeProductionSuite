@@ -24,4 +24,4 @@ form.addEventListener('submit',async event=>{
  try{const host=await api.connect(address.value);report('Verified · Disarmed · '+host.origin);verified=true;}
  catch{report('Host verification failed or was cancelled.');}finally{busy=false;buttons();button.disabled=false;}
 });
-api.remembered().then(host=>{if(host&&!address.value)address.value=host.origin;}).catch(()=>{});
+api.remembered().then(host=>{if(host&&!address.value)address.value=host.origin;if(host?.simulator){address.readOnly=true;scan.closest('section').hidden=true;document.querySelector('main > p').textContent='Connect to the local lighting simulator.';playback.textContent='Arm simulator playback';document.querySelector('small').textContent='Simulator playback is restricted to scene, hold and master controls.';}}).catch(()=>{});

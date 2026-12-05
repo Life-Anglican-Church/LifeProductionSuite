@@ -8,7 +8,7 @@ function render(v){
  $('preview').textContent=s?name(s.preview):'—';$('program').textContent=s?name(s.program):'—';
  $('sources').replaceChildren(...Array.from({length:8},(_,i)=>{const id=i+1,b=document.createElement('button');b.textContent=id+' · '+name(id);b.disabled=!enabled||!inputs.some(x=>x.id===id);b.classList.toggle('preview',s?.preview===id);b.classList.toggle('program',s?.program===id);b.onclick=()=>invoke(()=>api.command('preview',id));return b;}));
  document.querySelectorAll('[data-command]').forEach(b=>{b.disabled=!enabled||(b.dataset.command!=='dsk'&&s?.transitioning);if(b.dataset.command==='dsk')b.textContent='DSK · '+(s?.dsk?'ON':'OFF');});
- $('arm').disabled=!v.active||!s||v.armed||v.waiting;$('disarm').disabled=!v.armed&&!v.waiting;$('pair').disabled=!v.active||v.uncertain;$('disarm').textContent=v.uncertain?'Retry remote disarm':'Disarm';
+ $('arm').disabled=!v.active||!s||v.armed||v.waiting;$('disarm').disabled=!v.armed&&!v.waiting;$('pair').hidden=v.simulator;$('pair').disabled=!v.active||v.uncertain;$('disarm').textContent=v.uncertain?'Retry remote disarm':'Disarm';
  $('message').textContent=v.message||'';if(!v.active||v.uncertain){for(const id of ['confirm','pairing'])if($(id).open)$(id).close('cancel');$('code').value='';}
 }
 async function invoke(fn){try{await fn();}catch{$('message').textContent='Request failed. Check connection.';}}

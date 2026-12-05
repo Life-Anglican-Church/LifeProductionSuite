@@ -1,6 +1,6 @@
 'use strict';
 const api=window.lifeShow,$=id=>document.getElementById(id);
-let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0,selectedScreen='';const thumbnailQueue=[],thumbnailCache=new Map();
+let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0,selectedScreen='',simulator=false;const thumbnailQueue=[],thumbnailCache=new Map();
 const arr=x=>Array.isArray(x)?x:[],id=x=>x?.id??x,uid=x=>id(x)?.uuid??'',name=x=>id(x)?.name??'',safe=x=>typeof x==='string'&&/^[a-z0-9-]+$/i.test(x);
 const sameId=(a,b)=>typeof a==='string'&&typeof b==='string'&&!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
 const notice=x=>$('notice').textContent=x;
@@ -8,8 +8,8 @@ const live=()=>state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$
 function controls(){
  const {active,cursor}=core();
  document.querySelectorAll('.slide').forEach(b=>{const same=!!slideSelection&&sameId(uid(active.playlist),slideSelection.playlist)&&sameId(uid(active.playlist_item||active.item),slideSelection.item)&&sameId(uid(cursor.presentation_id),slideSelection.target);b.dataset.locked=String(!same||b.dataset.safeSlide!=='true');b.classList.toggle('active',same&&Number(b.dataset.index)===cursor.index);});
- $('status').textContent=!state.visible?'Suspended':!state.connected?'Connecting':state.armed?'Live control':'Monitor';
- $('arm').textContent=state.armed?'Switch to monitor':'Enable live';
+ $('status').textContent=!state.visible?'Suspended':!state.configured?'Pair with ProPresenter':!state.connected?'Connection unavailable':state.armed?(simulator?'Simulator armed':'Live control'):(simulator?'Simulator · Monitor':'Monitor');
+ $('arm').textContent=state.armed?'Switch to monitor':simulator?'Arm simulator':'Enable live';
  $('arm').classList.toggle('live',!!state.armed);$('arm').disabled=!state.visible||busy||(!state.connected&&!state.armed);
  document.querySelectorAll('[data-command],#logo').forEach(b=>b.disabled=!live()||b.dataset.locked==='true');
 }
@@ -67,6 +67,11 @@ async function refresh(){
      const h=document.createElement('h2');h.textContent=(name(chosen)||uid(chosen))+' · '+(name(current?.layout)||'Current layout unavailable');panel.append(h);
      for(const layout of arr(layouts).filter(x=>safe(uid(x)))){
       const active=sameId(uid(current?.layout),uid(layout));const b=button(name(layout)+(active?' · Current':''),'/v1/stage/screen/'+uid(chosen)+'/layout/'+uid(layout));b.classList.toggle('active',active);panel.append(b);
+     }
+     if(safe(uid(current?.layout))){
+      const preview=button('Monitor '+(name(current.layout)||uid(current.layout)));
+      preview.onclick=async()=>{if(await api.stage(uid(current.layout))){$('stage-layout').value=uid(current.layout);document.querySelector('[data-tab=remote]').click();}else notice('Stage preview unavailable');};
+      panel.append(preview);
      }
     }
    }else {const current=t==='looks'?await read('/v1/look/current'):null;if(!valid())return;for(const x of arr(values).filter(x=>safe(uid(x)))){
@@ -134,5 +139,5 @@ $('preview-stop').onclick=async()=>{await api.closeStage();$('stage-image').hidd
 $('playlist-picker').onchange=e=>{selected=e.target.value;generation++;slideSelection=null;$('slides').replaceChildren();void refresh();};
 document.querySelectorAll('#remote [data-command]').forEach(b=>b.onclick=()=>send(b.dataset.command));
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;generation++;for(const x of document.querySelectorAll('main>section'))x.hidden=x.id!==tab;for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('active',x===b);if(tab!=='remote')void api.closeStage();void refresh();});
-api.status().then(s=>{state=s.state;config=s.config;if(config){for(const k of ['address','remotePort','stagePort'])$('pair').elements[k].value=config[k]??'';}else $('pairing').hidden=false;controls();});
+api.status().then(s=>{state=s.state;config=s.config;simulator=!!s.simulator;$('settings').hidden=simulator;if(config){for(const k of ['address','remotePort','stagePort'])$('pair').elements[k].value=config[k]??'';}else $('pairing').hidden=false;controls();});
 setInterval(()=>void refresh(),2500);

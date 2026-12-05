@@ -8,3 +8,8 @@ Each adapter implements mount(view), setVisible(visible), suspend(reason), resum
 - LifeSwitch bfbec9380164391feafc9e0c5887ec2cb4111e24: reuse remote renderer and extract main process controller, preserving polling, arming, session revision and encrypted credentials.
 ## Release gates
 Test offline, simulator, disconnect, hidden panels, minimize, lock, suspend, renderer crash, restart, DPI and multi-monitor. Never automatically arm. Pin upstream revisions and audit licences before bundling. Standalone apps remain fallback. No live deployment until operator acceptance.
+
+## Consolidated preview
+The packaged registry supplies the adapter entry points with simulator transports. It has no route to LAN equipment. LifeLIGHT uses a dedicated in-memory browser partition and a loopback HTTPS fixture to exercise Chromium's network stack. Adapter production transport and protected storage implementations remain available for standalone test coverage and later registration review.
+
+The shell owns dock and detach transfers. Each application keeps one WebContentsView and one adapter across a transfer. The host inhibits controls immediately, waits for suspension, reparents the native view and resumes observation. Main-window visibility only affects docked apps. Workstation lock, sleep, shell renderer failure and shutdown inhibit all apps. Per-module rendering and lifecycle tasks run independently so a pending booth release cannot delay another module's safety inhibition.

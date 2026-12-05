@@ -2,26 +2,55 @@ name: Windows preview build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, integration/preview]
 permissions:
   contents: read
 jobs:
   preview:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
+          cache: npm
+      - run: npm ci --no-audit --no-fund
       - run: npm test
+      - run: npm run test:electron
       - run: npm run dist:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - run: npm run verify:package
+      - name: Install and launch the unsigned preview
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem dist -Filter '*-Setup.exe' | Select-Object -First 1
+          if (!$installer) { throw 'Windows setup executable is missing' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'life-suite-preview'
+          $setup = Start-Process $installer.FullName -ArgumentList "/S /D=$installDir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "NSIS exited with $($setup.ExitCode)" }
+          $app = Start-Process (Join-Path $installDir 'Life Production Suite.exe') -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Preview exited with $($app.ExitCode)" }
+            } until ($app.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
+            if ($app.MainWindowHandle -eq 0) { throw 'Installed preview window did not open' }
+            [void]$app.CloseMainWindow()
+            if (!$app.WaitForExit(15000)) { throw 'Installed preview did not shut down' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+          $hash = (Get-FileHash -Algorithm SHA256 $installer.FullName).Hash.ToLower()
+          "$hash  $($installer.Name)" | Set-Content (Join-Path $installer.Directory 'SHA256SUMS.txt') -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: LifeProductionSuite-Windows-preview
-          path: dist/*.exe
+          name: LifeProductionSuite-Windows-x64-unsigned-preview-${{ github.sha }}
+          path: |
+            dist/*-Setup.exe
+            dist/SHA256SUMS.txt
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30

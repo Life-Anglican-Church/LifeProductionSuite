@@ -1,12 +1,14 @@
 {
   "name": "life-production-suite",
-  "version": "0.0.1",
+  "version": "0.1.0-preview.1",
   "private": true,
   "main": "src/main.cjs",
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "dist:win": "electron-builder --win nsis --x64 --publish never"
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "test:electron": "electron scripts/electron-smoke.cjs",
+    "verify:package": "node scripts/check-package.cjs"
   },
   "devDependencies": {
     "electron": "^39.0.0",
@@ -24,12 +26,23 @@
       "!src/modules/**/HANDOVER.md"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "artifactName": "LifeProductionSuite-${version}-Windows-x64-Setup.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "shortcutName": "Life Production Suite",
+      "createStartMenuShortcut": true
     }
+  },
+  "description": "Life Anglican Church production workspace",
+  "author": "Life Anglican Church",
+  "dependencies": {
+    "ws": "^8.18.3"
   }
 }

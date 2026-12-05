@@ -12,7 +12,7 @@ function create({id,webContents},deps={}){
  const socketFactory=deps.createSocket||((url,options)=>new (require('ws'))(url,options));
  let mounted=false,disposed=false,visible=false,config=null,timer=null,stageCancel=null,logoCancel=null,revision=0,operation=null,pairing=false;
  const handlers=new Map();
- function emit(channel,value){if(!disposed&&!webContents.isDestroyed())webContents.send('suite:show:'+channel,value);}
+ function emit(channel,value){if(!disposed&&!webContents.isDestroyed()&&!webContents.isCrashed?.()&&!webContents.mainFrame?.detached)webContents.send('suite:show:'+channel,value);}
  const controller=createController({transport:deps.transport,onState:s=>emit('state',s)});
  function stopSockets(){stageCancel?.();logoCancel?.();stageCancel=null;logoCancel=null;}
  function stop(){visible=false;revision++;clearInterval(timer);timer=null;controller.suspend();stopSockets();}
@@ -32,14 +32,14 @@ function create({id,webContents},deps={}){
   async mount(){
    if(disposed||mounted)return;mounted=true;
    try{config=await store.load();if(disposed){config=null;return;}controller.configure(config);}catch{config=null;if(disposed)return;emit('notice','Saved pairing unavailable');}
-   handle('status',()=>({state:controller.state(),config:publicConfig()}));
+   handle('status',()=>({state:controller.state(),config:publicConfig(),simulator:!!deps.simulator}));
    handle('pair',async(value)=>{
-    if(!visible||pairing)return {error:'Pairing unavailable'};
+    if(deps.simulator||!visible||pairing)return {error:'Pairing unavailable'};
     const next=validate(value);pairing=true;revision++;controller.configure(null);stopSockets();
     try{await store.save(next);if(disposed)return {error:'Module disposed'};config=next;controller.configure(config);if(visible)await poll();return {config:publicConfig()};}
     catch{if(!disposed)controller.configure(config);return {error:'Pairing could not be saved'};}finally{pairing=false;}
    });
-   handle('forget',async()=>{if(!visible||pairing)return false;pairing=true;revision++;controller.configure(null);stopSockets();config=null;try{await store.clear();return true;}catch{emit('notice','Saved pairing could not be removed; retry before closing.');return false;}finally{pairing=false;}});
+   handle('forget',async()=>{if(deps.simulator||!visible||pairing)return false;pairing=true;revision++;controller.configure(null);stopSockets();config=null;try{await store.clear();return true;}catch{emit('notice','Saved pairing could not be removed; retry before closing.');return false;}finally{pairing=false;}});
    handle('arm',()=>!pairing&&!operation&&controller.arm());
    handle('disarm',()=>{controller.disarm();logoCancel?.();logoCancel=null;return true;});
    handle('observe',route=>controller.observe(route));
@@ -49,7 +49,7 @@ function create({id,webContents},deps={}){
     const lock={};operation=lock;const token=controller.sessionToken();
     try{await poll();
     if(logoCancel||!controller.authorized(token)||expected!==controller.fingerprint())return false;
-    let completed=false;const cancel=session({address:config.address,port:config.remotePort,password:config.remotePassword,mode:'logo',createSocket:socketFactory,signal:controller.sessionSignal(),authorized:()=>controller.authorized(token),onEvent:(kind,message)=>{completed=true;logoCancel=null;if(operation===lock)operation=null;controller.disarm();emit('logo',{kind,message});}});
+    let completed=false;const cancel=session({address:config.address,port:config.remotePort,password:config.remotePassword,mode:'logo',createSocket:socketFactory,signal:controller.sessionSignal(),authorized:()=>controller.authorized(token)&&controller.fingerprint()===expected,onEvent:(kind,message)=>{completed=true;logoCancel=null;if(operation===lock)operation=null;controller.disarm();emit('logo',{kind,message});}});
     if(!completed)logoCancel=cancel;return true;
     }finally{if(!logoCancel&&operation===lock)operation=null;}
    });

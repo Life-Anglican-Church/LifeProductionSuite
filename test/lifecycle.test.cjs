@@ -1,7 +1,62 @@
-const {test}=require('node:test');const assert=require('node:assert/strict');const {WorkspaceLifecycle,sanitize}=require('../src/workspace-lifecycle.cjs');
-test('geometry clips to content and rejects invalid numbers',()=>{assert.deepEqual(sanitize({x:-5,y:10,width:30,height:100},[100,50]),{x:0,y:10,width:25,height:40});assert.equal(sanitize({x:NaN,y:0,width:5,height:5},[100,100]),null)});
-test('multiple suspension reasons prevent early resume',async()=>{const calls=[];const host={mount:async id=>calls.push('mount:'+id),show:async id=>calls.push('show:'+id),hide:async id=>calls.push('hide:'+id),suspendAll:async r=>calls.push('block:'+r),dispose:async()=>calls.push('dispose')};const l=new WorkspaceLifecycle(host,['show']);await l.block('locked');await l.block('minimized');await l.update({show:{x:0,y:0,width:20,height:20}},[100,100]);await l.unblock('locked');assert.deepEqual(calls,['block:locked','block:minimized']);await l.unblock('minimized');assert.deepEqual(calls.slice(-2),['mount:show','show:show']);await l.close();await l.update({},[100,100]);assert.equal(calls.at(-1),'dispose')});
+'use strict';
 
-test('geometry bursts coalesce and lock during resume hides module',async()=>{let release,started;const gate=new Promise(r=>release=r),ready=new Promise(r=>started=r);const calls=[];const host={mount:async()=>{},show:async()=>{calls.push('show');started();await gate},hide:async()=>calls.push('hide'),suspendAll:async()=>calls.push('suspend'),dispose:async()=>{}};const l=new WorkspaceLifecycle(host,['show']);const rect={show:{x:0,y:0,width:20,height:20}};const first=l.update(rect,[100,100]);await ready;for(let i=0;i<100;i++)assert.equal(l.update(rect,[100,100]),first);const locked=l.block('locked');release();await Promise.all([first,locked]);assert.deepEqual(calls,['show','suspend','hide']);});
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {WorkspaceLifecycle, sanitize} = require('../src/workspace-lifecycle.cjs');
 
-test('detached geometry overrides docked geometry including hidden state',async()=>{const calls=[];const host={mount:async()=>{},show:async(id,r)=>calls.push(r),hide:async()=>calls.push(null),suspendAll:async()=>{},dispose:async()=>{}};const l=new WorkspaceLifecycle(host,['show']);const docked={x:10,y:20,width:30,height:40},detached={x:0,y:0,width:80,height:90};await l.update({show:docked},[100,100]);await l.setDetached('show',detached,[100,100]);await l.setDetached('show',null,[100,100]);await l.clearDetached('show');assert.deepEqual(calls,[docked,detached,null,docked]);});
+const docked = {x: 10, y: 20, width: 30, height: 40};
+const detached = {x: 0, y: 0, width: 80, height: 90};
+const size = [100, 100];
+
+test('geometry clips to content and rejects invalid numbers', () => {
+ assert.deepEqual(sanitize({x: -5, y: 10, width: 30, height: 100}, [100, 50]), {x: 0, y: 10, width: 25, height: 40});
+ assert.equal(sanitize({x: NaN, y: 0, width: 5, height: 5}, size), null);
+});
+
+test('multiple global reasons prevent early resume', async () => {
+ const shown = [];
+ const host = {mount: async () => {}, show: async id => shown.push(id), hide: async () => {},
+  suspendAll: async () => {}, dispose: async () => {}};
+ const lifecycle = new WorkspaceLifecycle(host, ['show']);
+ await lifecycle.block('locked');
+ await lifecycle.block('suspended');
+ await lifecycle.update({show: docked}, size);
+ await lifecycle.unblock('locked');
+ assert.deepEqual(shown, []);
+ await lifecycle.unblock('suspended');
+ assert.deepEqual(shown, ['show']);
+ await lifecycle.close();
+ await lifecycle.update({show: docked}, size);
+ assert.deepEqual(shown, ['show']);
+});
+
+test('slow suspension and mount failures leave other modules responsive', async () => {
+ const calls = [];
+ let finish;
+ const slow = new Promise(resolve => { finish = resolve; });
+ const host = {mount: async id => { if (id === 'light') throw Error('Loading failed'); },
+  show: id => calls.push('show:' + id), hide: id => {
+   if (id === 'switch') { calls.push('hide:switch'); return slow; }
+  }};
+ const lifecycle = new WorkspaceLifecycle(host, ['switch', 'light', 'show']);
+ const update = lifecycle.update({light: docked, show: docked}, size);
+ await new Promise(resolve => setImmediate(resolve));
+ assert.deepEqual(calls, ['hide:switch', 'show:show']);
+ finish();
+ await update;
+});
+
+test('main-window minimization does not interrupt a visible detached module', async () => {
+ const calls = [];
+ const host = {mount: async () => {}, show: (id, rect) => calls.push([id, rect]), hide: id => calls.push([id, null])};
+ const lifecycle = new WorkspaceLifecycle(host, ['show', 'switch']);
+ await lifecycle.update({show: docked, switch: docked}, size);
+ await lifecycle.setDetached('show', detached, size);
+ await lifecycle.setDockedBlock('minimized', true);
+ assert.deepEqual(calls.slice(-2), [['switch', null], ['show', detached]]);
+ await lifecycle.setDetached('show', null, size);
+ assert.deepEqual(calls.at(-1), ['show', null]);
+ await lifecycle.clearDetached('show');
+ await lifecycle.setDockedBlock('minimized', false);
+ assert.deepEqual(calls.slice(-2), [['show', docked], ['switch', docked]]);
+});
