@@ -8,13 +8,13 @@ const {matchesPin}=require('./security.cjs');
 const {observationRequest}=require('./observation.cjs');
 const {playbackRequest}=require('./playback.cjs');
 const entry=path.join(__dirname,'index.html');
-function create({webContents:wc}){
- const {app,ipcMain,dialog,safeStorage}=require('electron');
+function create({webContents:wc},dependencies={}){
+ const {app,ipcMain,dialog,safeStorage}=dependencies.electron??require('electron');
  const gate=createGate(),session=wc.session,handlers=[];
- const vault=createVault({directory:path.join(app.getPath('userData'),'modules','light'),safeStorage});
+ const vault=(dependencies.createVault??createVault)({directory:path.join(app.getPath('userData'),'modules','light'),safeStorage});
  let scan=null,view=null,remote=false,activating=false,sessionIdentity=null;
  const verifiedOrigin=()=>remote&&gate.visible?connection.current?.origin??null:null;
- const connection=createConnection({vault,approve:async info=>{
+ const connection=(dependencies.createConnection??createConnection)({vault,approve:async info=>{
  const result=await dialog.showMessageBox({type:'warning',title:'Verify lighting host',message:'Compare this fingerprint with the lighting host settings.',detail:info.origin+'\n'+info.fingerprint,buttons:['Cancel','Trust matching certificate'],defaultId:0,cancelId:0});
  return result.response===1;
  }});
