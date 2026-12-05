@@ -10,7 +10,8 @@ function parseReply(bytes,peer){
  const data=JSON.parse(bytes.toString('utf8'));
  if(data.service!=='lifeac-lighting')return null;
  const u=new URL(data.url);
- if(u.hostname!==peer.address || u.protocol!=='https:' || !u.port)return null;
+ if(u.hostname!==peer.address || u.protocol!=='https:' || u.username || u.password ||
+    u.pathname!=='/' || u.search || u.hash || (!u.port&&!/:443\/?$/.test(data.url)))return null;
  return {origin:normalizeHost(data.url),name:typeof data.name==='string'?data.name.slice(0,128):'',fingerprint:typeof data.fingerprint==='string'?data.fingerprint.slice(0,128):''};
  }catch{return null;}
 }

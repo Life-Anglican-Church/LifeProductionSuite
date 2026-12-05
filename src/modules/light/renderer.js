@@ -2,14 +2,14 @@
 const api=window.lifeLight;
 const address=document.getElementById('address'),status=document.getElementById('status'),scan=document.getElementById('scan'),hosts=document.getElementById('hosts'),form=document.getElementById('connect');
 const observe=document.getElementById('observe'),playback=document.getElementById('playback');
-let verified=false,busy=false;
-function buttons(){observe.disabled=playback.disabled=!verified||busy;}
+let verified=false,busy=false,operator=false;
+function buttons(){observe.disabled=!verified||busy;playback.disabled=!verified||!operator||busy;}
 async function activate(mode){
  if(!verified||busy)return;
  busy=true;buttons();
  try{if(!await api.activate(mode))report('Activation cancelled or unavailable.');}
  catch{report('Unable to activate host.');}
- finally{try{verified=!!(await api.status()).host;}catch{verified=false;}busy=false;buttons();}
+ finally{try{const current=await api.status();verified=!!current.host;if(current.reason)report(current.reason);}catch{verified=false;}busy=false;buttons();}
 }
 playback.addEventListener('click',()=>activate('playback'));
 observe.addEventListener('click',()=>activate());
@@ -21,23 +21,28 @@ scan.addEventListener('click',async()=>{
 });
 form.addEventListener('submit',async event=>{
  event.preventDefault();if(busy)return;busy=true;verified=false;buttons();const button=form.querySelector('button');button.disabled=true;observe.disabled=playback.disabled=true;report('Checking host identity…');
- try{const host=await api.connect(address.value);report('Verified · Disarmed · '+host.origin);verified=true;}
+ try{const host=await api.connect(address.value);operator=host.operator===true;report((operator?'Verified · Disarmed · ':'Verified · Observation only for this host version · ')+host.origin);verified=true;}
  catch{report('Host verification failed or was cancelled.');}finally{busy=false;buttons();button.disabled=false;}
 });
-api.remembered().then(host=>{if(host&&!address.value)address.value=host.origin;if(host?.simulator){address.readOnly=true;scan.closest('section').hidden=true;document.querySelector('main > p').textContent='Connect to the local lighting simulator.';playback.textContent='Arm simulator playback';document.querySelector('small').textContent='Simulator playback is restricted to scene, hold and master controls.';}}).catch(()=>{});
-
-api.remembered().then(info=>{
- if(!info?.monitorOnly)return;
- for(const section of document.querySelectorAll('main > section'))if(!section.contains(status))section.hidden=true;
- observe.hidden=playback.hidden=true;
- document.querySelector('small').hidden=true;
- document.querySelector('main > p').textContent='Live monitor · Equipment control locked';
- const refresh=async()=>{
-  try{
-   const state=await api.status();
-   report(!state.enabled&&info.origin?'Disconnected. Use Connections to reconnect.':state.diagnostic||(info.origin?'Connecting to the remembered lighting host. Use Connections to manage it.':'Open Connections to find and verify your lighting host.'));
-  }catch{report('Lighting monitor is suspended.');}
- };
- void refresh();
- setInterval(refresh,1800);
+Promise.all([api.remembered(),api.status()]).then(([host,current])=>{
+ if(host?.origin&&!address.value)address.value=new URL(host.origin).port?host.origin:host.origin+':443';
+ if(current.reason)report(current.reason);
+ if(host?.simulator){
+  address.readOnly=true;scan.closest('section').hidden=true;
+  document.querySelector('main > p').textContent='Connect to the local lighting simulator.';
+  playback.textContent='Arm simulator playback';
+  document.querySelector('small').textContent='Simulator playback is restricted to scene, hold and master controls.';
+ }
+ if(host?.monitorOnly){
+  scan.closest('section').hidden=form.closest('section').hidden=true;
+  playback.hidden=observe.hidden=true;
+  document.querySelector('small').hidden=true;
+  document.querySelector('main > p').textContent='Live monitor · Equipment controls locked';
+  function show(state){
+   report(state.reason||(!host.origin?'Use Connections to find and verify your lighting host.':
+     !state.enabled?'Disconnected. Use Connections to reconnect.':'Use Connections to manage the remembered lighting host.'));
+  }
+  show(current);
+  setInterval(()=>void api.status().then(show).catch(()=>{}),1800);
+ }
 }).catch(()=>{});
