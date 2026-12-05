@@ -113,7 +113,11 @@ class ModuleHost {
 
  hide(id, reason = 'hidden') {
   const entry = this.entries.get(id);
-  if (!entry?.want) return entry?.suspension;
+  if (!entry) return;
+  // Revoke control synchronously, even during a pending mount or resume.
+  try { entry.adapter?.deactivate?.(reason); }
+  catch { entry.failed = true; this.report(id, 'failed'); }
+  if (!entry.want) return entry.suspension;
   entry.epoch++;
   entry.want = false;
   if (!entry.view.webContents.isDestroyed()) entry.view.setVisible(false);
