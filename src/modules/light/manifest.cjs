@@ -27,6 +27,7 @@ function create({webContents:wc},dependencies={}){
  }
  async function local(){if(!wc.isDestroyed())await wc.loadFile(entry);}
  function disarm(){remote=false;gate.disarm();scan?.abort();connection.cancel();}
+ function rendererFailed(){disarm();void session.closeAllConnections().catch(()=>{});}
  function verifyCertificate(request,callback){
  const host=connection.current;
  callback(host&&verifiedOrigin()===host.origin&&request.hostname===new URL(host.origin).hostname.replace(/^\[|\]$/g,'')&&matchesPin(request.certificate.data,host.fingerprint)?0:-2);
@@ -34,7 +35,9 @@ function create({webContents:wc},dependencies={}){
  return {
  verifiedOrigin,
  async mount(v){
+ if(view)return;
  view=v;
+ wc.on?.('render-process-gone',rendererFailed);
  session.setCertificateVerifyProc(verifyCertificate);
  session.webRequest.onBeforeRequest((details,callback)=>{
  const host=connection.current;
@@ -72,7 +75,7 @@ function create({webContents:wc},dependencies={}){
  },
  async resume(){gate.resume();},
  async suspend(){gate.suspend();disarm();try{if(!wc.isDestroyed()){wc.stop();await local();}}finally{await session.closeAllConnections();}},
- async dispose(){gate.dispose();disarm();connection.dispose();for(const channel of handlers)ipcMain.removeHandler(channel);try{if(!wc.isDestroyed()){wc.stop();await local();}}finally{await session.closeAllConnections();view=null;} // Retain deny-by-default hooks until the dedicated session is remounted.
+ async dispose(){wc.removeListener?.('render-process-gone',rendererFailed);gate.dispose();disarm();connection.dispose();for(const channel of handlers)ipcMain.removeHandler(channel);try{if(!wc.isDestroyed()){wc.stop();await local();}}finally{await session.closeAllConnections();view=null;} // Retain deny-by-default hooks until the dedicated session is remounted.
  }
  };
 }
