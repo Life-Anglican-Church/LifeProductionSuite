@@ -212,7 +212,13 @@ async function run() {
  console.log('Live monitor integration passed with loopback hosts');
 }
 
+const watchdog = setTimeout(()=>{
+ console.error('Live monitor smoke test exceeded its time limit');
+ app.exit(1);
+},90000);
+
 run().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
+ clearTimeout(watchdog);
  stageServer?.close();
  for(const server of servers){server.close();server.closeAllConnections();}
  try{fs.rmSync(profile,{recursive:true,force:true});}catch{}

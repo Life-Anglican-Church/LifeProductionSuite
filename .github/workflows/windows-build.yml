@@ -19,14 +19,16 @@ jobs:
       - run: npm test
       - run: npm run test:electron
       - name: Live monitor and certificate pin smoke test
+        timeout-minutes: 3
         shell: pwsh
         run: |
           $body = (Get-Content 'scripts/alternate-cert.pem' -Raw) -replace '-----[^-]+-----|\s', ''
           $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($body))
-          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'CurrentUser')
+          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
           $store.Open('ReadWrite')
           try {
             $store.Add($certificate)
+            Write-Host 'Installed the temporary loopback test root on the hosted runner.'
             $env:LPS_TEST_OS_TRUSTED_PIN = '1'
             npm run test:monitor
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
