@@ -4,18 +4,31 @@ const {EventEmitter}=require('node:events');
 const {pathToFileURL}=require('node:url');
 const manifest=require('../../../src/modules/light/manifest.cjs');
 const origin='https://lighting:47832',host={origin,version:'0.8.2',fingerprint:'AA:'.repeat(31)+'AA'};
-function fixture({confirm=async()=>({response:1}),probe=async()=>host, desk=host}={}){
- const handlers=new Map();let filter,headers,onError,verifier,url=pathToFileURL(manifest.entry).href,current=null,clears=0;
- const session={setCertificateVerifyProc(fn){verifier=fn;},webRequest:{onBeforeRequest(fn){filter=fn;},onBeforeSendHeaders(fn){headers=fn;},onErrorOccurred(fn){onError=fn;}},async closeAllConnections(){},async clearStorageData(){clears++;}};
- const wc=Object.assign(new EventEmitter(),{session,mainFrame:{},getURL:()=>url,isDestroyed:()=>false,stop(){},async loadFile(){url=pathToFileURL(manifest.entry).href;},async loadURL(u){url=u;}});
+function fixture({confirm=async()=>({response:1}),probe=async()=>host, desk=host,monitorOnly=false,autoAuth=true}={}){
+ const handlers=new Map();let filter,headers,onError,onCompleted,verifier,url=pathToFileURL(manifest.entry).href,current=null,clears=0;
+ const session={setCertificateVerifyProc(fn){verifier=fn;},webRequest:{onBeforeRequest(fn){filter=fn;},onBeforeSendHeaders(fn){headers=fn;},onErrorOccurred(fn){onError=fn;},onCompleted(fn){onCompleted=fn;}},async closeAllConnections(){},async clearStorageData(){clears++;}};
+ const wc=Object.assign(new EventEmitter(),{id:6,session,mainFrame:{},getURL:()=>url,isDestroyed:()=>false,stop(){},async loadFile(){url=pathToFileURL(manifest.entry).href;},async loadURL(u){
+  wc.emit('did-start-navigation',{url:u,isMainFrame:true});
+  url=u;
+  if(autoAuth)stateResponse(200);
+ }});
+ let stateId=8;
+ function stateResponse(statusCode,{defer=false,endpoint='/api/state'}={}){
+  const state={id:stateId++,webContentsId:6,url:origin+endpoint,method:'GET'};
+  filter(state,()=>{});
+  const finish=()=>onCompleted({...state,statusCode});
+  if(defer)return finish;
+  finish();
+ }
  const electron={app:{getPath:()=>'.'},ipcMain:{handle:(k,v)=>handlers.set(k,v),removeHandler:k=>handlers.delete(k)},dialog:{showMessageBox:confirm}};
- const adapter=manifest.create({webContents:wc},{electron,inspectHost:probe,createVault:()=>({identity:()=>null}),createConnection:()=>({get current(){return current;},async connect(){return current=desk;},cancel(){current=null;},dispose(){current=null;}})});
+ const adapter=manifest.create({webContents:wc},{electron,monitorOnly,inspectHost:probe,createVault:()=>({identity:()=>null}),createConnection:()=>({get current(){return current;},async connect(){return current=desk;},cancel(){current=null;},dispose(){current=null;}})});
  const invoke=(name,...args)=>handlers.get('light:'+name)({sender:wc,senderFrame:wc.mainFrame},...args);
- const allowed=()=>{let result;filter({url:origin+'/api/command',method:'POST',uploadData:[{bytes:Buffer.from(JSON.stringify({op:'play',sceneId:'one',takeover:false}))}]},r=>result=!r.cancel);return result;};
- const request={id:87,url:origin+'/api/command',method:'POST',
+ const allowed=()=>filterStep(filter);
+ const request={id:87,webContentsId:6,url:origin+'/api/command',method:'POST',
+ requestHeaders:{Origin:origin,'Content-Type':'application/json'},
  uploadData:[{bytes:Buffer.from('{"op":"play","sceneId":"scene-1"}')}]};
- const filterStep=fn=>{let result;fn(request,r=>{result=!r.cancel});return result;};
- return {adapter,invoke,allowed,handlers,wc,networkError:error=>onError({...request,error}),queue:()=>filterStep(filter),send:()=>filterStep(headers),clears:()=>clears,verify:request=>{let result;verifier(request,r=>result=r);return result;}};
+ const filterStep=(fn,options)=>{let result;fn({...request,...options},r=>{result=!r.cancel});return result;};
+ return {adapter,invoke,allowed,handlers,wc,networkError:error=>onError({...request,error}),queue:options=>filterStep(filter,options),send:options=>filterStep(headers,options),complete:stateResponse,clears:()=>clears,verify:request=>{let result;verifier(request,r=>result=r);return result;}};
 }
 test('explicit playback activation and synchronous suspend revoke commands',async()=>{
  const f=fixture();await f.adapter.mount({});await f.adapter.resume();await f.invoke('connect',origin);
@@ -90,6 +103,49 @@ test('transport loss disarms immediately but expected client blocking does not',
  f.networkError('net::ERR_BLOCKED_BY_CLIENT');
  assert.equal(f.allowed(),true);
  f.networkError('net::ERR_CONNECTION_RESET');
+ assert.equal(f.allowed(),false);
+ assert.equal(f.adapter.verifiedOrigin(),null);
+ await f.adapter.dispose();
+});
+
+test('POST approval is single-use and bound to sender, endpoint, origin and method', async () => {
+ const f=fixture();await f.adapter.mount({});await f.adapter.resume();await f.invoke('connect',origin);
+ assert.equal(await f.invoke('activate','playback'),true);
+ assert.equal(f.queue({webContentsId:77}),false);
+ assert.equal(f.queue({id:undefined}),false);
+ assert.equal(f.queue(),true);
+ assert.equal(f.send({url:origin+'/api/login'}),false);
+ assert.equal(f.send(),false);
+ assert.equal(f.queue(),true);
+ assert.equal(f.send({requestHeaders:{Origin:'https://different:47832','Content-Type':'application/json'}}),false);
+ assert.equal(f.queue(),true);
+ assert.equal(f.send({requestHeaders:{Origin:origin,'Content-Type':'text/plain'}}),false);
+ assert.equal(f.queue(),true);
+ assert.equal(f.send(),true);
+ assert.equal(f.send(),false);
+ await f.adapter.dispose();
+});
+
+test('operator approval only authorizes commands after authentication and expires with the session', async () => {
+ const f=fixture({autoAuth:false});await f.adapter.mount({});await f.adapter.resume();await f.invoke('connect',origin);
+ assert.equal(await f.invoke('activate','playback'),true);
+ assert.equal(f.allowed(),false);
+ f.complete(401);
+ assert.equal(f.adapter.verifiedOrigin(),origin);
+ const old=f.complete(401,{defer:true});
+ f.complete(200);
+ old();
+ assert.equal(f.allowed(),true);
+ f.complete(401,{endpoint:'/api/events?clientId=window'});
+ assert.equal(f.adapter.verifiedOrigin(),null);
+ assert.equal(f.allowed(),false);
+ await f.adapter.dispose();
+});
+
+test('a renderer navigation or reload cannot keep the prior approval', async () => {
+ const f=fixture();await f.adapter.mount();await f.adapter.resume();await f.invoke('connect',origin);
+ assert.equal(await f.invoke('activate','playback'),true);
+ f.wc.emit('did-start-navigation',{url:origin+'/',isMainFrame:true,isSameDocument:false});
  assert.equal(f.allowed(),false);
  assert.equal(f.adapter.verifiedOrigin(),null);
  await f.adapter.dispose();

@@ -38,10 +38,11 @@ function jsonUpload(details, limit) {
  catch { return null; }
 }
 
-function playbackRequest(details, origin, armed) {
+const simulatorOperations = new Set(['play', 'master', 'hold']);
+function playbackRequest(details, origin, armed, {simulator = false} = {}) {
  if (!armed || details.method !== 'POST' || details.url !== origin + '/api/command') return false;
  const c = jsonUpload(details, 128 * 1024);
- if (!c || !Object.hasOwn(operations, c.op)) return false;
+ if (!c || !Object.hasOwn(operations, c.op) || simulator && !simulatorOperations.has(c.op)) return false;
  const [keys, validate] = operations[c.op];
  return shape(c, [...common, ...keys]) &&
   (c.clientId === undefined || typeof c.clientId === 'string' && /^[\w.-]{1,128}$/.test(c.clientId)) &&

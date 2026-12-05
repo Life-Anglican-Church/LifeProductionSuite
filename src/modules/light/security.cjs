@@ -11,7 +11,7 @@ function normalizeHost(value) {
  const authority=input.split('://')[1]?.split('/')[0]||'';
  if(u.protocol!=='https:' || u.username || u.password || u.pathname!=='/' || u.search || u.hash) throw Error('Use an HTTPS host without a path');
  const rawPort=authority.match(/:(\d+)$/)?.[1];
- if(authority.endsWith(':')) throw Error('Enter a valid HTTPS port');
+ if(authority.endsWith(':') || rawPort !== undefined && Number(rawPort) === 0) throw Error('Enter a valid HTTPS port');
  if(!u.port && Number(rawPort)!==443) u.port='47832';
  return u.origin;
 }
@@ -51,9 +51,4 @@ function validCertificate(cert,now=Date.now()){
 function matchesPin(cert,pin){
  try{const parsed=new X509Certificate(cert);return typeof pin==='string'&&parsed.fingerprint256===pin&&validCertificate(parsed);}catch{return false;}
 }
-function allowRequest({url,method},origin,armed){
- try{const u=new URL(url);if(u.origin!==origin || u.username || u.password)return false;
- return armed || (['GET','HEAD'].includes(method) && !u.pathname.startsWith('/api/command'));
- }catch{return false;}
-}
-module.exports={normalizeHost,inspectHost,matchesPin,allowRequest};
+module.exports={normalizeHost,inspectHost,matchesPin};

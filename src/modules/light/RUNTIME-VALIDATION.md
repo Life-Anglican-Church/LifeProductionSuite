@@ -1,34 +1,31 @@
 # Repeatable Electron acceptance
 
-Use disposable simulated lighting only. This harness mounts the adapter with the approved ModuleHost, launches actual Chromium in Electron and serves the real upstream pages from a local HTTPS test host. It is not included in the adapter registration.
+Use a disposable test profile and simulated lighting. The harness renders the upstream web pages from the pinned host, with that host in its hardware-disabled test mode and both network listeners bound to loopback. It never reads the operator's LifeLIGHT settings.
 
-## Inputs
+## Setup and tests
 
-- Adapter branch `adapter/light`.
-- Separate LifeLight checkout at `6dac12fdcc724a7fc3fd9a718169c1824e062856`.
-- Separate LifeProductionSuite shared checkout at `a05e94e1590f2e31256f7a751c6c628c5b8a5f16` or the equivalent approved lead integration revision. Use its `src` directory for the ModuleHost and navigation policy.
-- Electron 39 and OpenSSL (on Windows, OpenSSL from Git for Windows can be placed on PATH). Reserve loopback UDP port 47833. The HTTPS endpoints choose ephemeral loopback ports.
+- Check out LifeLight at `6dac12fdcc724a7fc3fd9a718169c1824e062856`.
+- Use the shared ModuleHost and navigation policy from suite `integration/preview` at `a00f1431c3eef7eed00cfb67b6e51371061699af` or a reviewed successor. The adapter branch itself has an older host.
+- Use the lead build's Electron version (the tested version is 45.6.1), OpenSSL with `req -addext` support, and a desktop or Xvfb. Keep UDP port 47833 free for loopback discovery. HTTPS endpoints use loopback ephemeral ports.
 
-In PowerShell at the adapter checkout:
+With Node installed, run `npm test` from the adapter checkout. From the same directory on Windows PowerShell:
 
 ```powershell
-npm install --no-package-lock
-npm test
 $env:LIFELIGHT_UPSTREAM = 'C:\test\LifeLight-pinned'
-$env:LIFELIGHT_SHARED_SRC = 'C:\test\LifeProductionSuite-main\src'
-& .\node_modules\.bin\electron.cmd .\src\modules\light\runtime-check.cjs
+$env:LIFELIGHT_SHARED_SRC = 'C:\test\LifeProductionSuite-preview\src'
+& C:\test\LifeProductionSuite-preview\node_modules\.bin\electron.cmd .\src\modules\light\runtime-check.cjs
 ```
 
-On Linux, use the same environment variables pointing at the actual checkouts and run `node_modules/.bin/electron src/modules/light/runtime-check.cjs` on a graphical desktop or Xvfb. The managed Linux run used Electron 39.8.10 with Xvfb and Chromium's OS sandbox disabled solely for this disposable test environment. The separate Chromium process, context isolation and IPC gates were exercised. Do not use the test flag for production.
+For Linux use the same two environment variables with local paths and invoke Electron from the suite checkout. The harness uses Electron protected storage on Windows and fails if it is unavailable. On headless Linux without a usable keyring it uses a disposable AES-GCM implementation of the same storage interface.
 
-## Acceptance
+The harness tests loopback discovery, declined and accepted trust, authenticated upstream login, encrypted session restoration after renderer crash and remount, the exact Chromium upload and header boundary, real scene and master UI controls, the restricted operator allowlist, CSRF, another operator's preview ownership, session teardown and same-origin certificate rotation. Its rotation server checks whether the replacement received any prior cookie. The test automates answers to the Electron confirmation dialog.
 
-The harness tests loopback UDP discovery, local connection, certificate approval and decline (automated dialog responses), embedded upstream login and cookie reuse, remote IPC isolation, Chromium POST upload filtering, CSRF enforcement, read-only denial, actual scene and master UI events, hold, service dimming, cue muting, manual adjustment, release and dark output. It also tests rejection of takeover/preview, cross-origin fetches and popups, suspension, renderer crash, remount, and same-origin certificate rotation with an active pool and cookie.
+## Windows acceptance
 
-Before registering in production on Windows:
+1. Run the composed suite's existing `npm test`, `npm run test:electron` and `npm run test:monitor` on hosted Windows. In the Windows preview workflow the monitor test uses Windows protected storage and verifies that an OS-trusted fixture certificate is still rejected on a pin mismatch. Keep any scratch validation ref on the lead registry's read-only monitor setting.
+2. Run the pinned upstream harness under an ordinary Windows test account with sandboxing enabled. For the separate OS-trust case, pre-provision a disposable loopback fixture certificate in the test machine's trust store. Set `LIFELIGHT_TRUSTED_ROTATION_CERT` and `LIFELIGHT_TRUSTED_ROTATION_KEY` to its PEM files. The harness first checks ordinary Chromium accepts the replacement and then checks the adapter's cookie isolation and explicit reapproval. Remove the fixture root after testing. Use a test system.
+3. On an approved simulated bench, confirm a remembered Windows protected-storage session survives a complete restart for the same origin and pin. Verify actual native prompts, cancellation, local LAN discovery and firewall/VPN configuration.
+4. In the composed build, test docking, detaching, module visibility, display changes, workstation lock, and sleep/wake. Confirm suspension revokes admission synchronously and returns to monitoring without arming. Commands admitted before suspension may already be executing at the host.
+5. Confirm the deployed desk protocol and role with the operator. Validate dark output, blackout, release of overrides and cue muting on bench hardware before approving them for controlled operation. Maintain the preview and takeover lock.
 
-1. Run the harness under an ordinary Windows account with sandboxing enabled. Confirm Windows secure storage and Chromium cookies stay isolated and survive a normal restart for the same pin and origin.
-2. Repeat rotation with the replacement certificate trusted by Windows. Compare the fingerprints, verify the adapter rejects the changed certificate, and confirm the replacement receives no prior session cookie. Trust it explicitly, then confirm a fresh login is required.
-3. Verify real native approval prompts, cancellation and reconnect UX, actual Windows Firewall/VPN/LAN discovery, and module switching and detachment in the lead's composed build.
-4. Use a simulated host to check arming races across tabs and sleep/wake. Account for commands already accepted by the host. Keep preview and hardware takeover disabled.
-5. Confirm the actual desk software version. The write allowlist was validated for the pinned LifeLight 0.8.2 protocol. Validate a different protocol separately before enabling its writes.
+The physical lighting host remains independent throughout testing.

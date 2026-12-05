@@ -9,7 +9,8 @@ const https = require('node:https');
 const dgram = require('node:dgram');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {X509Certificate} = require('node:crypto');
+const {X509Certificate, createCipheriv, createDecipheriv, randomBytes} = require('node:crypto');
+const {createVault} = require('./vault.cjs');
 const manifest = require('./manifest.cjs');
 
 const required = name => {
@@ -22,6 +23,28 @@ const {ModuleHost} = require(path.join(required('LIFELIGHT_SHARED_SRC'), 'module
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-light-runtime-'));
 app.setPath('userData', scratch);
 app.on('window-all-closed', () => {});
+const explicitCert = process.env.LIFELIGHT_TRUSTED_ROTATION_CERT;
+const explicitKey = process.env.LIFELIGHT_TRUSTED_ROTATION_KEY;
+if (!!explicitCert !== !!explicitKey) throw Error('Provide both the trusted test certificate and its key.');
+const encryptionKey = randomBytes(32);
+function protectedStorage() {
+ if (safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text') return safeStorage;
+ if (process.platform === 'win32') throw Error('Windows protected storage is unavailable to the test user');
+ // Linux CI may have no keyring. Keep the real vault and exercise its encryption interface.
+ return {
+  isEncryptionAvailable: () => true,
+  encryptString(value) {
+   const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
+   const bytes = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+   return Buffer.concat([iv, cipher.getAuthTag(), bytes]);
+  },
+  decryptString(bytes) {
+   const decipher = createDecipheriv('aes-256-gcm', encryptionKey, bytes.subarray(0, 12));
+   decipher.setAuthTag(bytes.subarray(12, 28));
+   return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString();
+  }
+ };
+}
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check, label) {
  for (let i=0;i<60;i++) {
@@ -38,7 +61,9 @@ function identity(dir, suffix) {
 }
 
 async function certificateRotation(modules, bounds, dir) {
- const first = identity(dir,'rotation-first'), second = identity(dir,'rotation-second');
+ const first = identity(dir,'rotation-first');
+ const second = explicitCert ? {cert:explicitCert,key:explicitKey,fingerprint:new X509Certificate(fs.readFileSync(explicitCert)).fingerprint256}
+  : identity(dir,'rotation-second');
  const material = pair => ({key:fs.readFileSync(pair.key),cert:fs.readFileSync(pair.cert)});
  const requests = [];
  const server = https.createServer(material(first), (req,res) => {
@@ -73,6 +98,12 @@ async function certificateRotation(modules, bounds, dir) {
   await until(()=>wc.getURL()===pathToFileURL(manifest.entry).href,'return to connection after rotation');
   assert.ok(requests.some(req=>req.pathname==='/api/hello' && req.presenting===second.fingerprint));
   assert.equal(requests.some(req=>req.presenting===second.fingerprint && req.authenticated),false);
+  if (explicitCert) {
+   const unpinned = new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,partition:'os-trust-baseline'}});
+   try {await unpinned.loadURL(address);}
+   finally {unpinned.destroy();}
+   console.log('PASS: OS trust accepts the replacement fixture independently of the adapter');
+  }
   await connect();
   await script("fetch('/api/state').then(r=>r.text())");
   assert.equal(requests.some(req=>req.pathname==='/api/state' && req.presenting===second.fingerprint),true);
@@ -97,13 +128,12 @@ async function run() {
  const host = await createApp({root, dataDir:dir, transport:new SimTransport(), testing:true, testLan:{password}});
  const origin = new URL(host.lanURL()).origin;
  assert.equal(new URL(origin).hostname,'127.0.0.1');
- const window = new BrowserWindow({show:false,width:1200,height:850});
- let answer = 1, prompts = 0, trust = null, browserIdentity = null;
+ const window = new BrowserWindow({show:true,width:1200,height:850});
+ let answer = 1, prompts = 0;
+ const storage=protectedStorage();
  const registration = {...manifest,create:config => manifest.create(config, {
-  electron:{app,ipcMain,safeStorage,dialog:{async showMessageBox(){prompts++;return {response:answer};}}},
-  discoveryTargets:()=>['127.0.0.1'],
-  createVault:()=>({identity:()=>trust,available:()=>true,trust:info=>{trust=info;},
-   browserIdentity:()=>browserIdentity,setBrowserIdentity:value=>{browserIdentity=value;}})
+  electron:{app,ipcMain,safeStorage:storage,dialog:{async showMessageBox(){prompts++;return {response:answer};}}},
+  discoveryTargets:()=>['127.0.0.1']
  })};
  const placeholder = path.join(scratch,'other-module.html');
  fs.writeFileSync(placeholder,'<!doctype html><title>Disposable other suite module</title>');
@@ -134,6 +164,7 @@ async function run() {
   };
   await admin({op:'adminUnlock',pin:'5433'});
   await admin({op:'setUser',...credentials,role:'operator'});
+  const ownerPreview = {op:'preview',clientId:'other-editor'};
   assert.ok(Array.isArray(scenes) && scenes.length>1);
   await modules.show('light',bounds);
   assert.equal(url(),local);
@@ -155,7 +186,7 @@ async function run() {
   await script('void window.lifeLight.activate().catch(()=>{})');
   await until(()=>url().startsWith(origin+'/'),'embedded verified HTTPS navigation');
   assert.equal(await script('typeof window.lifeLight'), 'undefined');
-  await until(()=>script("document.querySelector('#login-form') !== null"),'upstream login form');
+  await until(()=>script("document.querySelector('#login')?.hidden === false"),'upstream login form');
   await script(`(() => {
    const form=document.querySelector('#login-form');
    form.elements.name.value=${JSON.stringify(credentials.name)};
@@ -163,6 +194,8 @@ async function run() {
    form.requestSubmit();
   })()`);
   await until(()=>script("fetch('/api/state').then(r=>r.status===200)"),'real upstream authentication');
+  const vault=createVault({directory:path.join(scratch,'modules','light'),safeStorage:storage});
+  await until(()=>!!vault.savedSession({origin,fingerprint:pair.fingerprint}),'encrypted upstream session saved');
   const command = body => script(`(async () => {
    const state=await fetch('/api/state').then(r=>r.json());
    try{
@@ -176,7 +209,7 @@ async function run() {
   const other = await modules.mount('fixture');
   await modules.hide('light','switch module');
   await modules.show('fixture',bounds);
-  assert.equal(other.visible,true);
+  assert.equal(other.view.getVisible(),true);
   assert.equal(url(),local);
   assert.equal(entry.adapter.verifiedOrigin(),null);
   await modules.hide('fixture','return to lighting');
@@ -200,27 +233,57 @@ async function run() {
   const fixture = host.store.show.fixtures.find(f=>f.universe===1 && f.profileId==='profile-1');
   assert.equal(await command({op:'manualBatch',changes:[{fixtureId:fixture.id,offset:0,value:100}]}),200);
   assert.equal(host.engine.overrides.has(fixture.address-1),true);
+  assert.equal(await command({op:'manualAdjust',fixtureId:fixture.id,offset:0,value:104}),200);
+  assert.equal(host.engine.overrides.get(fixture.address-1),104);
+  assert.equal(await command({op:'manualAdjust',fixtureId:fixture.id,offset:0,value:70000}),'blocked');
+  assert.equal(host.engine.overrides.get(fixture.address-1),104);
   assert.equal(await command({op:'releaseOverrides',fixtureIds:[fixture.id]}),200);
   assert.equal(host.engine.overrides.has(fixture.address-1),false);
   assert.equal(await command({op:'darkOutput'}),200);
   assert.equal(host.engine.dark,true);
+  assert.equal(await command({op:'blackout'}),200);
   assert.equal(await command({op:'play',sceneId:scenes[1].id,takeover:false}),200);
 
-  for (const body of [{op:'play',sceneId:scenes[0].id,takeover:true},{op:'preview'},{op:'release'},{op:'manualBatch',changes:[]}]) {
+  for (const body of [
+   {op:'play',sceneId:scenes[0].id,takeover:true},{op:'preview'},{op:'previewHeartbeat'},{op:'previewFrame'},
+   {op:'adjust'},{op:'cancelPreview'},{op:'saveScene'},{op:'arm',approved:true},{op:'release'},
+   {op:'serviceMuteFixtures',fixtureIds:[]},{op:'manualBatch',changes:[]}
+  ]) {
    assert.equal(await command(body),'blocked');
   }
   assert.equal(await script("fetch('https://127.0.0.1:1/nope').then(()=>false,()=>true)"),true);
   assert.equal(await script("fetch('/api/command',{method:'POST',headers:{'content-type':'application/json'},body:'{\"op\":\"hold\"}'}).then(r=>r.status)"),403);
   await script("window.open('https://127.0.0.1:1/')");
   assert.equal(BrowserWindow.getAllWindows().length,1);
+  await admin(ownerPreview);
+  assert.ok(host.engine.preview);
+  assert.equal(await command({op:'play',sceneId:scenes[0].id,takeover:false}),409);
+  assert.equal(await command({op:'cancelPreview'}),'blocked');
+  console.log('PASS: authenticated upstream playback, operator controls and preview ownership restrictions');
   wc.forcefullyCrashRenderer();
   await until(()=>entry.failed,'renderer crash detected');
+  console.log('PASS: renderer crash was isolated');
   assert.equal(entry.adapter.verifiedOrigin(),null);
   await modules.remove('light');
+  console.log('PASS: crashed adapter disposed');
   assert.equal(host.engine.sceneId,scenes[1].id);
+  assert.ok(host.engine.preview,'closing the suite adapter must not cancel the other editor');
+  await admin({op:'cancelPreview',clientId:'other-editor'});
+  console.log('PASS: other editor retained preview ownership through suite crash and disposal');
   const next=await modules.mount('light');
+  console.log('PASS: renderer remounted');
   assert.equal(next.view.webContents.getURL(),local);
   assert.equal(next.adapter.verifiedOrigin(),null);
+  await modules.show('light',bounds);
+  const remounted=code=>next.view.webContents.executeJavaScript(code,true);
+  await remounted(`window.lifeLight.connect(${JSON.stringify(origin)})`);
+  await remounted('void window.lifeLight.activate().catch(()=>{})');
+  await until(()=>remounted("fetch('/api/state').then(r=>r.status===200)"),'same identity remount restores encrypted login');
+  console.log('PASS: encrypted login restored after remount');
+  await until(()=>remounted("Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Connection settings')"),'visible return to connection');
+  await remounted("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Connection settings').click()");
+  await until(()=>next.view.webContents.getURL()===local,'return button disarms and returns to connection');
+  console.log('PASS: embedded connection shortcut returns to setup');
   await modules.remove('light');
   await certificateRotation(modules,bounds,dir);
   console.log('PASS: real Electron',process.versions.electron,process.platform,
@@ -232,5 +295,9 @@ async function run() {
  }
 }
 
-app.whenReady().then(run).then(()=>app.exit(0),error=>{console.error(error);app.exit(1);});
-app.on('will-quit',()=>{try{fs.rmSync(scratch,{recursive:true,force:true});}catch{}});
+const watchdog=setTimeout(()=>{console.error('LifeLIGHT runtime harness exceeded its time limit');app.exit(1);},90000);
+app.whenReady().then(run).catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
+ clearTimeout(watchdog);
+ try{fs.rmSync(scratch,{recursive:true,force:true});}catch{}
+ app.exit(process.exitCode||0);
+});

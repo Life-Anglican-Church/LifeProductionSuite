@@ -53,3 +53,14 @@ test('rejects incompatible data and privileged operators',()=>{
   {op:'adminUnlock',pin:'0000'},{op:'setFootprint'},{op:'takeover'},{op:'cancelPreview',clientId:'x'}
  ])assert.equal(request(value),false);
 });
+
+test('simulator remains restricted to its three fixture operations', () => {
+ const origin = 'https://lighting:47832';
+ const allows = body => playbackRequest({method:'POST',url:origin+'/api/command',
+  uploadData:[{bytes:Buffer.from(JSON.stringify(body))}]},origin,true,{simulator:true});
+ assert.equal(allows({op:'master',value:.5}),true);
+ assert.equal(allows({op:'play',sceneId:'fixture',takeover:false}),true);
+ assert.equal(allows({op:'hold'}),true);
+ assert.equal(allows({op:'blackout'}),false);
+ assert.equal(allows({op:'manualAdjust',fixtureId:'fixture',offset:0,value:50}),false);
+});

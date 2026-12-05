@@ -38,3 +38,18 @@ test('same certificate on a different origin requires new explicit approval',asy
  const {connection}=setup({vault,approve:async()=>false});
  await assert.rejects(connection.connect('host'),/declined/);
 });
+
+test('background reconnect cannot approve a replacement or change an explicit HTTPS port',async()=>{
+ const pin=Array(32).fill('AB').join(':'), saved={origin:'https://host',fingerprint:pin};
+ let approvals=0,replacement=false;
+ const vault={identity:()=>saved,available:()=>true,trust:()=>assert.fail('background reconnect must not rewrite identity')};
+ const connection=createConnection({vault,approve:async()=>{approvals++;return true;},inspect:async origin=>{
+  assert.equal(origin,saved.origin);
+  return {...saved,fingerprint:replacement?Array(32).fill('CD').join(':'):pin};
+ }});
+ await connection.connect(saved.origin,{knownOnly:true});
+ replacement=true;
+ await assert.rejects(connection.connect(saved.origin,{knownOnly:true}),/changed/);
+ assert.equal(approvals,0);
+ assert.equal(connection.current,null);
+});

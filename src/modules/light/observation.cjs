@@ -1,13 +1,14 @@
 'use strict';
 const {jsonUpload} = require('./playback.cjs');
 
-function observationRequest(details, origin) {
+function observationRequest(details, origin, simulator = false) {
  try {
   const u = new URL(details.url);
   if (u.protocol !== 'https:' || u.origin !== origin || u.username || u.password || u.hash) return false;
   if (details.method === 'POST') {
    if (u.pathname !== '/api/login' || u.search) return false;
    const login = jsonUpload(details, 16 * 1024);
+   if (simulator && login?.role === 'demo' && Object.keys(login).length === 1) return true;
    return !!login && Object.keys(login).length === 2 && typeof login.name === 'string' &&
     login.name.length <= 256 && typeof login.password === 'string' && login.password.length <= 4096;
   }
