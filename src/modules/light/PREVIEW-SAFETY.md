@@ -1,12 +1,25 @@
-# Preview safety audit
+# Live preview safety
 
-Upstream pin: 6dac12fdcc724a7fc3fd9a718169c1824e062856.
-Source: src/server.mjs lines 31-32, 75-76, 88, 188-198, 222.
+Audited at LifeLight `6dac12fdcc724a7fc3fd9a718169c1824e062856`, using `src/server.mjs`, `src/engine.mjs`, `src/auth.mjs` and `web/app.js`.
 
-Preview ownership combines session CSRF and clientId. Preview and heartbeat set a 45-second lease. The expiry timer runs every second. cancelPreview checks ownership before restoring output. Requests accepted by the server are serialized; closing a client does not revoke already accepted commands.
+| Surface | Pinned host behaviour |
+| --- | --- |
+| Ownership | Preview belongs to the upstream authenticated session's CSRF identity plus the page's `clientId`. The POST requires the upstream session cookie and CSRF header. |
+| Acquire and renew | The page recalls the chosen scene before acquiring live preview. The server grants a 45-second lease. The page heartbeats every 15 seconds and the lease-expiry loop checks once per second. |
+| Adjust and save | Preview frame and channel changes check the owner. Saving also updates the show revision. Unsaved drafts live in the web page's JavaScript state. |
+| Cancel | `cancelPreview` checks the owner when there is an active preview. The engine starts a 400 ms rollback to the saved frame. Host lease expiry eventually initiates the same rollback. |
+| Command ordering | The host receives the request body before adding the mutation to a single serial Promise chain. Closing a connection does not invalidate accepted work. The protocol has no cancellation fence or request generation. |
 
-Recommended staged integration: initially allow only explicitly audited playback commands; reject preview acquisition, heartbeat, editing, mobile control and unknown mutations at the request boundary. Host login and logout must be audited separately. Do not rely on hiding UI controls. Full editing requires a trusted cleanup path with the exact owning client identity and authenticated session, ordered after accepted preview operations. Never cancel another operator's preview or release host output.
+The adapter denies acquisition, heartbeat, frame and channel edits, saving, cancellation and takeover. The runtime test acquires a preview through a distinct trusted fixture session, verifies that the suite cannot take over or cancel it, crashes the suite renderer, and confirms that ownership and the active preview remain intact. The owner then cancels it through the fixture.
 
-If cleanup cannot be confirmed, report the failure and retain the connection-only fallback. Lease expiry is a fallback, not immediate cancellation. No upstream changes or production activation authorized by this audit.
+A cancellation through a second connection can arrive before an already dispatched preview request. A no-active-preview response can therefore succeed before the late request starts a new preview. Stopping heartbeats still leaves the 45-second timeout and rollback. Even an authenticated adapter cleanup client using the correct cookie and CSRF token cannot prevent these orderings under the pinned protocol.
 
-Approved shared navigation commits: 54074019c52324b48013f0fe56fc80a5e8320320, 30ac0629e291797ce38d7a647a29eefc8bc1be26, 413a03b2c666adad742c0d69bef6a29a0a23b18b.
+## Proposal for the host and suite leads
+
+1. Open a dedicated preview lease under upstream authorization, with a server-issued lease identifier bound to the authenticated session and adapter instance. Keep credentials in the adapter main process.
+2. Include a generation and monotonic sequence in every preview mutation. Inside the shared command queue, check the owner, generation, sequence and expiry immediately before execution. Reject commands from expired or closed leases.
+3. Advance the generation and mark the lease closed inside the same queue before rolling back. Make repeated cancellation safe and acknowledge whether rollback was started and completed. Preserve another operator's lease even if the suite reconnects or a request is repeated.
+4. Keep drafts separately from hardware preview and require explicit confirmation and revision checking before saving a draft. Use local lifecycle changes to stop sending work immediately, then await a bounded host acknowledgement. Report uncertainty after disconnect and use a bounded server-side lease as fallback.
+5. Test cancellation while the host queue is blocked, by reordered requests, after network loss and renderer crash, and while another operator owns a preview. Include physical fixture testing before enabling editing.
+
+Global master, hold, blackout, dark output, service dimming and override release can affect what an existing preview looks like. They do not acquire, cancel or transfer its lease. The pinned host rejects a scene recall without takeover and manual fixture writes during an active preview. Use the standalone desk when another operator is editing.

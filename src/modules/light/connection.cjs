@@ -10,7 +10,8 @@ function createConnection({vault,inspect=inspectHost,approve}){
  busy=true;controller=new AbortController();const run=++generation;current=null;
  const check=()=>{if(disposed||run!==generation)throw Error('Connection cancelled');};
  try{
- const origin=knownOnly&&vault.identity()?.origin===address?address:normalizeHost(address),info=await inspect(origin,{signal:controller.signal});check();
+ const saved=vault.identity();
+ const origin=knownOnly&&saved?.origin===address?address:normalizeHost(address),info=await inspect(origin,{signal:controller.signal});check();
  if(info.origin!==origin||! /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(info.fingerprint))throw Error('Invalid host identity');
  const remembered=vault.identity();
  if(remembered?.fingerprint!==info.fingerprint||remembered?.origin!==origin){
@@ -19,7 +20,7 @@ function createConnection({vault,inspect=inspectHost,approve}){
  check();
  }
  if(!knownOnly&&vault.available())vault.trust(info);
- current={origin,name:info.name,fingerprint:info.fingerprint};return {...current};
+ current={origin,name:info.name,fingerprint:info.fingerprint,version:info.version??null};return {...current};
  }finally{busy=false;controller=null;}
  },
  cancel(){controller?.abort();generation++;current=null;},
