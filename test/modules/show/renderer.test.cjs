@@ -7,7 +7,7 @@ const source=fs.readFileSync(require.resolve('../../../src/modules/show/renderer
 function fixture(){
  const element=()=>({hidden:true,dataset:{},classList:{toggle(){}},elements:{},replaceChildren(){}});
  const nodes=new Map();
- const document={getElementById(key){if(!nodes.has(key))nodes.set(key,element());return nodes.get(key);},querySelectorAll:()=>[]};
+ const document={body:element(),getElementById(key){if(!nodes.has(key))nodes.set(key,element());return nodes.get(key);},querySelectorAll:()=>[]};
  const api={onState(){},onSnapshot(){},onNotice(){},onLogo(){},onStage(){},status:()=>Promise.resolve({state:{},config:null})};
  const ctx=vm.createContext({window:{lifeShow:api},document,setInterval(){}});
  vm.runInContext(source,ctx);
