@@ -1,13 +1,24 @@
 'use strict';
 const api=window.lifeShow,$=id=>document.getElementById(id);
-let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0,selectedScreen='',simulator=false,monitorOnly=false;const thumbnailQueue=[],thumbnailCache=new Map();
+let state={},snapshot=null,tab='remote',busy=false,config=null,selected='',generation=0,refreshing=false,slideGeneration=0,refreshQueued=false,slideSelection=null,thumbnailActive=0,selectedScreen='',simulator=false,monitorOnly=false,playlistRows=[],playlistKey='';const thumbnailQueue=[],thumbnailCache=new Map();
 const arr=x=>Array.isArray(x)?x:[],id=x=>x?.id??x,uid=x=>id(x)?.uuid??'',name=x=>id(x)?.name??'',safe=x=>typeof x==='string'&&/^[a-z0-9-]+$/i.test(x);
 const sameId=(a,b)=>typeof a==='string'&&typeof b==='string'&&!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
 const notice=x=>$('notice').textContent=x;
 const live=()=>!monitorOnly&&state.visible&&state.connected&&state.armed&&!busy&&!!snapshot&&$('pairing').hidden;
+function activeRow(active,cursor,playlist,items){
+ if(!sameId(uid(active.playlist),playlist))return null;
+ const reported=active.playlist_item?.id??active.item;
+ const actual=uid(cursor.presentation_id);
+ const candidates=items.filter(x=>!x.is_hidden&&x.type!=='header'&&(!actual||x.type!=='presentation'||!(x.presentation_info?.presentation_uuid||x.target_uuid)||sameId(x.presentation_info?.presentation_uuid||x.target_uuid,actual)));
+ const unique=matches=>matches.length===1?matches[0]:null;
+ const byId=unique(candidates.filter(x=>sameId(uid(x),uid(reported))));if(byId)return byId;
+ const byIndex=unique(candidates.filter(x=>Number.isInteger(id(reported)?.index)&&id(x)?.index===id(reported).index&&!!name(x)&&name(x)===name(reported)));if(byIndex)return byIndex;
+ return unique(candidates.filter(x=>x.type==='presentation'&&sameId(x.presentation_info?.presentation_uuid||x.target_uuid,actual)));
+}
 function controls(){
- const {active,cursor}=core();
- document.querySelectorAll('.slide').forEach(b=>{const same=!!slideSelection&&sameId(uid(active.playlist),slideSelection.playlist)&&sameId(uid(active.playlist_item||active.item),slideSelection.item)&&sameId(uid(cursor.presentation_id),slideSelection.target);b.dataset.locked=String(!same||b.dataset.safeSlide!=='true');b.classList.toggle('active',same&&Number(b.dataset.index)===cursor.index);});
+ const {active,cursor}=core(),row=activeRow(active,cursor,playlistKey,playlistRows);
+ document.querySelectorAll('[data-playlist-item]').forEach(b=>b.classList.toggle('active',sameId(b.dataset.playlistItem,uid(row))));
+ document.querySelectorAll('.slide').forEach(b=>{const same=!!slideSelection&&sameId(uid(active.playlist),slideSelection.playlist)&&sameId(uid(row),slideSelection.item)&&sameId(uid(cursor.presentation_id),slideSelection.target);b.dataset.locked=String(!same||b.dataset.safeSlide!=='true');b.classList.toggle('active',same&&Number(b.dataset.index)===cursor.index);});
  $('status').textContent=!state.visible?'Suspended':!state.configured?(monitorOnly?(state.enabled?'Waiting for ProPresenter':'Disconnected · Connections'):'Pair with ProPresenter'):!state.connected?'ProPresenter unavailable':monitorOnly?'ProPresenter · Monitor only':state.armed?(simulator?'Simulator armed':'Live control'):(simulator?'Simulator · Monitor':'Monitor');
  $('arm').textContent=state.armed?'Switch to monitor':simulator?'Arm simulator':'Enable live';
  $('arm').classList.toggle('live',!!state.armed);$('arm').hidden=monitorOnly;$('arm').disabled=monitorOnly||!state.visible||busy||(!state.connected&&!state.armed);
@@ -44,11 +55,12 @@ async function refresh(){
    const picker=$('playlist-picker');picker.replaceChildren(new Option('Follow active playlist',''),...catalog.map(x=>new Option(x.label,x.key)));picker.value=selected;
    const {active,cursor}=core(),playlist=selected||uid(active.playlist);
    const detail=safe(playlist)?await read('/v1/playlist/'+playlist):null;if(!valid())return;
+   playlistKey=playlist;playlistRows=arr(detail?.items);
    const items=$('items');items.replaceChildren();items.className='stack';
    for(const item of arr(detail?.items).filter(x=>!x.is_hidden)){
     const index=id(item)?.index,key=uid(item),label=name(item)||item.type||'Item';
     if(item.type==='header'){const h=document.createElement('h2');h.textContent=label;items.append(h);continue;}
-    const b=button(label);b.onclick=()=>void showSlides(item,playlist,g).catch(()=>notice('Slide preview unavailable'));items.append(b);
+    const b=button(label);b.dataset.playlistItem=key;b.onclick=()=>void showSlides(item,playlist,g).catch(()=>notice('Slide preview unavailable'));items.append(b);
     if(safe(key)&&Number.isInteger(index)&&index>=0&&['presentation','audio','media','livevideo'].includes(item.type))items.append(button('Start '+label,'/v1/playlist/'+playlist+'/'+index+'/trigger',false,{playlist,index,uuid:key}));
    }
    if(!items.children.length)items.textContent='No playlist items available.';
@@ -67,12 +79,12 @@ async function refresh(){
      const h=document.createElement('h2');h.textContent=(name(chosen)||uid(chosen))+' · '+(name(current?.layout)||'Current layout unavailable');panel.append(h);
      for(const layout of arr(layouts).filter(x=>safe(uid(x)))){
       const active=sameId(uid(current?.layout),uid(layout));const b=button(name(layout)+(active?' · Current':''),'/v1/stage/screen/'+uid(chosen)+'/layout/'+uid(layout));b.classList.toggle('active',active);panel.append(b);
-     }
-     if(safe(uid(current?.layout))){
+      if(safe(uid(current?.layout))){
       const preview=button('Monitor '+(name(current.layout)||uid(current.layout)));
       preview.onclick=async()=>{if(await api.stage(uid(current.layout))){$('stage-layout').value=uid(current.layout);document.querySelector('[data-tab=remote]').click();}else notice('Stage preview unavailable');};
       panel.append(preview);
      }
+    }
     }
    }else {const current=t==='looks'?await read('/v1/look/current'):null;if(!valid())return;for(const x of arr(values).filter(x=>safe(uid(x)))){
     const route=t==='macros'?'/v1/macro/'+uid(x)+'/trigger':t==='looks'?'/v1/look/'+uid(x)+'/trigger':'/v1/prop/'+uid(x)+'/'+(x.is_active?'clear':'trigger');
@@ -108,7 +120,7 @@ async function showSlides(item,playlist,g){
  const {active,cursor}=core(),target=item.presentation_info?.presentation_uuid||item.target_uuid||uid(item);
  if(!safe(target)||item.type!=='presentation')return;
  const activeItem=active.playlist_item||active.item;
- const isActive=sameId(uid(active.playlist),playlist)&&sameId(uid(activeItem),uid(item))&&sameId(uid(cursor.presentation_id),target);
+ const isActive=sameId(uid(activeRow(active,cursor,playlist,playlistRows)),uid(item))&&sameId(uid(cursor.presentation_id),target);
  const response=await read(isActive?'/v1/presentation/active':'/v1/presentation/'+target);
  if(g!==generation||selection!==slideGeneration||tab!=='playlist')return;
  const p=response?.presentation??response,groups=arr(p?.groups),info=(isActive?activeItem?.presentation_info:null)??item.presentation_info??{};
@@ -125,7 +137,7 @@ async function showSlides(item,playlist,g){
  }
  if(!slides.length)panel.textContent='No slides available.';controls();
 }
-api.onState(s=>{state=s;if(!s.visible||!s.connected){snapshot=null;generation++;slideSelection=null;thumbnailCache.clear();thumbnailQueue.length=0;$('slides').replaceChildren();$('stage-image').hidden=true;$('current-image').hidden=true;}controls();});
+api.onState(s=>{state=s;if(!s.visible||!s.connected){snapshot=null;generation++;slideSelection=null;playlistRows=[];playlistKey='';thumbnailCache.clear();thumbnailQueue.length=0;$('slides').replaceChildren();$('stage-image').hidden=true;$('current-image').hidden=true;}controls();});
 api.onSnapshot(s=>{snapshot=s;controls();if(tab==='remote'){const {slide}=core();$('current').textContent=slide.current?.text||'';$('next').textContent=slide.next?.text||'';}});
 api.onNotice(notice);api.onLogo(e=>notice(e.message));
 api.onStage(e=>{if(e.kind==='frame'){$('stage-image').src=e.message;$('stage-image').hidden=false;}else{$('preview-status').textContent=e.message;if(e.kind!=='waiting')$('stage-image').hidden=true;}});

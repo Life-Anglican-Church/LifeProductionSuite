@@ -105,6 +105,7 @@ function create({id,webContents},deps={}){
    }
   },
   async resume(){if(disposed||visible)return;visible=true;controller.resume();timer=setInterval(()=>void poll(),1050);void poll();},
+  deactivate(){probe?.abort();if(visible)stop();},
   async suspend(){probe?.abort();if(visible)stop();},
   async dispose(){if(disposed)return;probe?.abort();stop();disposed=true;controller.dispose();for(const channel of handlers.keys())electron.ipcMain.removeHandler(channel);handlers.clear();config=null;}
  };

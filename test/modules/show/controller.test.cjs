@@ -67,7 +67,7 @@ test('playlist cue requires matching visible item identity',async()=>{
  const route='/v1/playlist/list-a/0/trigger';
  assert.equal((await c.command(route,c.fingerprint(),{uuid:'wrong'}))[0],0);
  assert.equal(calls.some(x=>x.opts.allowCommand),false);
- assert.equal((await c.command(route,c.fingerprint(),{uuid:'item-a'}))[0],200);
+ assert.equal((await c.command(route,c.fingerprint(),{uuid:'ITEM-A'}))[0],200);
 });
 test('direct slide rejects mismatched presentation or text',async()=>{
  const calls=[];const c=createController({transport:async(a,route,opts)=>{
@@ -80,7 +80,7 @@ test('direct slide rejects mismatched presentation or text',async()=>{
  assert.equal((await c.command(route,c.fingerprint(),{presentationId:'wrong',slideText:'Expected'}))[0],0);
  assert.equal((await c.command(route,c.fingerprint(),{presentationId:'p-a',slideText:'Wrong'}))[0],0);
  assert.equal(calls.some(x=>x.opts.allowCommand),false);
- assert.equal((await c.command(route,c.fingerprint(),{presentationId:'p-a',slideText:'Expected'}))[0],200);
+ assert.equal((await c.command(route,c.fingerprint(),{presentationId:'P-A',slideText:'Expected'}))[0],200);
 });
 
 test('prop commands require a matching freshly observed activation state',async()=>{
@@ -101,4 +101,15 @@ test('prop commands require a matching freshly observed activation state',async(
  assert.equal((await c.command('/v1/prop/prop-a/trigger',c.fingerprint()))[0],0);
  assert.equal((await c.command('/v1/prop/prop-a/clear',c.fingerprint()))[0],200);
  assert.equal(calls.filter(x=>x.opts.allowCommand).length,2);
+});
+
+test('arrangement and group UUID casing does not alter verified slide order',async()=>{
+ const calls=[];
+ const data={'/version':{api_version:1},'/v1/playlist/active':{presentation:{playlist_item:{presentation_info:{arrangement_uuid:'ARR-A',arrangement_name:'Service'}}}},'/v1/presentation/slide_index':{presentation_index:{presentation_id:{uuid:'P-A'},index:0}},'/v1/presentation/active':{presentation:{id:{uuid:'p-a'},arrangements:[{id:{uuid:'arr-a'},groups:['GROUP-B','GROUP-A']}],groups:[{id:{uuid:'group-a'},slides:[{text:'Second'}]},{id:{uuid:'group-b'},slides:[{text:'First'}]}]}}};
+ const c=createController({transport:async(a,route,opts)=>{calls.push({route,opts});return [200,JSON.stringify(data[route]||{})];}});
+ c.configure({address:'http://localhost'});c.resume();await c.poll();c.arm();
+ const route='/v1/presentation/active/0/trigger',target={presentationId:'p-a',arrangementId:'arr-a',arrangementName:'Service',slideText:'First'};
+ assert.equal((await c.command(route,c.fingerprint(),{...target,slideText:'Second'}))[0],0);
+ assert.equal(calls.some(x=>x.opts.allowCommand),false);
+ assert.equal((await c.command(route,c.fingerprint(),target))[0],200);
 });

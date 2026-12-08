@@ -72,3 +72,22 @@ test('failed deletion leaves adapter disconnected and reports failure',async()=>
   assert(f.events.some(([channel,message])=>channel==='suite:show:notice'&&message.includes('could not be removed')));
  }finally{await f.adapter.dispose();}
 });
+
+test('synchronous deactivation revokes arming and aborts the active session before cleanup',async()=>{
+ const f=fixture();
+ try{
+  await f.adapter.mount();await f.adapter.resume();
+  for(let i=0;i<20&&!(await f.invoke('status')).state.connected;i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(await f.invoke('arm'),true);
+  const signal=f.calls.at(-1).options.signal;
+  f.adapter.deactivate();
+  assert.equal(signal.aborted,true);
+  assert.equal((await f.invoke('status')).state.visible,false);
+  assert.equal((await f.invoke('status')).state.armed,false);
+  assert.equal(await f.invoke('arm'),false);
+  assert.equal((await f.invoke('command','/v1/trigger/next','bad'))[0],0);
+  await f.adapter.suspend();await f.adapter.resume();
+  assert.equal((await f.invoke('status')).state.armed,false);
+  assert.equal(f.calls.some(x=>x.options.allowCommand),false);
+ }finally{await f.adapter.dispose();}
+});

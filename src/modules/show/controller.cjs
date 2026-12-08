@@ -1,7 +1,8 @@
 'use strict';
 const {request,classify}=require('./transport.cjs');
 const {validate}=require('./pairing.cjs');
-const sameId=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
+const sameId=(a,b)=>typeof a==='string'&&typeof b==='string'&&!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
+const optionalId=(a,b)=>a==null&&b==null||sameId(a,b);
 function createController({transport=request,now=Date.now,onState=()=>{}}={}){
  let config=null,visible=false,disposed=false,armed=false,epoch=0,abort=new AbortController(),snapshot=null,tail=Promise.resolve(),polling=null,verifiedEpoch=-1,executing=false;
  const paths=['/v1/playlist/active','/v1/presentation/slide_index','/v1/status/slide'];
@@ -57,7 +58,7 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
      const presentationId=cursor?.presentation_id?.uuid;
      if(!target||!presentationId||!sameId(target.presentationId,presentationId))return [0,'Presentation changed'];
      const info=active?.presentation_info??{};
-     if((target.arrangementId??null)!==(info.arrangement_uuid??null)||(target.arrangementName??null)!==(info.arrangement_name??null))return [0,'Arrangement changed'];
+     if(!optionalId(target.arrangementId,info.arrangement_uuid)||(target.arrangementName??null)!==(info.arrangement_name??null))return [0,'Arrangement changed'];
      const [code,body]=await transport(config.address,'/v1/presentation/active',{signal});
      const raw=code===200?JSON.parse(body):null,p=raw?.presentation??raw;
      if(!p||!Array.isArray(p.groups)||(p.id?.uuid&&!sameId(p.id.uuid,presentationId)))return [0,'Slide order unavailable'];
@@ -74,7 +75,7 @@ function createController({transport=request,now=Date.now,onState=()=>{}}={}){
     if(propRoute){
      const [code,body]=await transport(config.address,'/v1/props',{signal});
      const props=code===200?JSON.parse(body):null;
-     const prop=Array.isArray(props)?props.find(p=>p.id?.uuid===propRoute[1]):null;
+     const prop=Array.isArray(props)?props.find(p=>sameId(p.id?.uuid,propRoute[1])):null;
      if(!prop||typeof prop.is_active!=='boolean'||prop.is_active!==(propRoute[2]==='clear'))return [0,'Prop state changed'];
     }
     if(!authorized(e)||signal.aborted)return [0,'Command denied'];
