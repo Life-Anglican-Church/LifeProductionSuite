@@ -14,6 +14,7 @@ const {setTimeout: sleep} = require('node:timers/promises');
 const profile = fs.mkdtempSync(join(tmpdir(), 'life-monitor-smoke-'));
 app.setPath('userData', profile);
 app.commandLine.appendSwitch('disable-gpu');
+process.argv.push('--open-suite-connections');
 fs.writeFileSync(join(profile, 'connections.json'), JSON.stringify({mode:'monitor'}));
 
 const key = randomBytes(32);
@@ -124,9 +125,12 @@ async function run() {
  const module = (id,script) => host.entries.get(id).view.webContents.executeJavaScript(script);
  const body = (id,selector,expected) => eventually(async()=>assert.match(await module(id,`document.querySelector(${JSON.stringify(selector)}).textContent`),expected),id+' '+selector);
  assert.equal(await shell('window.workspace.mode()'),'monitor');
- await shell('window.workspace.connections()');
- const conn = BrowserWindow.getAllWindows().find(w=>w.getTitle().includes('Connections'));
- assert.ok(conn);
+ const conn = await eventually(async()=>{
+  const window=BrowserWindow.getAllWindows().find(w=>w.getTitle().includes('Connections'));
+  assert.ok(window);
+  assert.equal(await window.webContents.executeJavaScript('typeof window.connections'),'object');
+  return window;
+ },'Connections opens automatically after a mode restart');
  const settings = script => conn.webContents.executeJavaScript(script);
  const invoke = (id,action,value) => settings(`window.connections.run(...${JSON.stringify([id,action,value])})`);
  const status = () => settings('window.connections.status()');
@@ -154,6 +158,7 @@ async function run() {
  fs.writeFileSync(selectedFile,JSON.stringify({host:'127.0.0.1',code:safeStorage.encryptString(token).toString('base64')}));
  const imported = await invoke('switch','import');
  assert.equal(imported.ok,true,imported.message);
+ assert.ok(prompts.includes('Use the pairing for 127.0.0.1?'));
  selectedFile=join(__dirname,'booth-qr.png');
  const qr=await invoke('switch','qr');
  assert.equal(qr.ok,true,qr.message);

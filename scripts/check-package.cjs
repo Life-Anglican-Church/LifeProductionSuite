@@ -14,7 +14,7 @@ const required = [
  'src/preview/fixture-cert.pem', 'src/preview/fixture-key.pem', 'src/preview/stage.jpg',
  'src/modules/show/controller.cjs', 'src/modules/show/socket.cjs',
  'src/modules/switch/engine.cjs', 'src/modules/switch/transport.cjs',
- 'src/modules/light/security.cjs', 'src/modules/light/playback.cjs'
+ 'src/modules/light/security.cjs', 'src/modules/light/playback.cjs', 'src/modules/light/presentation.cjs'
 ];
 for (const id of ['show', 'switch', 'light']) {
  for (const file of ['manifest.cjs', 'preload.cjs', 'index.html', 'renderer.js']) {
@@ -22,4 +22,5 @@ for (const id of ['show', 'switch', 'light']) {
  }
 }
 for (const file of required) assert.ok(packaged.has(file), 'Missing packaged file ' + file);
+assert.ok(!packaged.has('src/modules/light/runtime-check.cjs'), 'Development harness must stay outside the installer');
 console.log('All required preview assets are packaged');

@@ -33,5 +33,5 @@ label,input{display:block;width:100%;margin:7px 0}
 #message,#error{color:#ffb3b3;margin:4px 0}
 #message:empty,#error:empty{display:none}
 @media(max-width:490px){.transitions{flex:1 0 100%}.transitions button{padding:5px}#sources button{font-size:12px;padding:4px}header{gap:4px}}
-@media(min-width:700px){body{padding:14px}#sources{grid-template-columns:repeat(8,minmax(0,1fr))}.bus{padding:13px}}
-@media(max-width:295px){#sources{grid-template-columns:repeat(2,minmax(0,1fr))}.bus{padding:6px}}
+@media(min-width:700px){body{padding:14px}.bus{padding:13px}}
+@media(max-width:365px){#sources{grid-template-columns:repeat(2,minmax(0,1fr))}.bus{padding:6px}}

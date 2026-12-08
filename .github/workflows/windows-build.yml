@@ -1,8 +1,14 @@
 name: Windows preview build
 on:
   workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: Publish the verified Windows installer as a GitHub prerelease
+        required: false
+        type: boolean
+        default: false
   push:
-    branches: [main, integration/preview]
+    branches: [main, integration/preview, integration/phase-2]
 permissions:
   contents: read
 jobs:
@@ -16,9 +22,31 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Fetch pinned standalone protocol fixtures
+        shell: pwsh
+        run: |
+          $fixtures = @{ LifeLight = '6dac12fdcc724a7fc3fd9a718169c1824e062856'; LifeSwitch = 'bfbec9380164391feafc9e0c5887ec2cb4111e24' }
+          foreach ($name in $fixtures.Keys) {
+            $checkout = Join-Path $env:RUNNER_TEMP $name
+            git init $checkout
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git -C $checkout fetch --depth=1 "https://github.com/Life-Anglican-Church/$name.git" $fixtures[$name]
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git -C $checkout checkout --detach FETCH_HEAD
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          npm ci --prefix (Join-Path $env:RUNNER_TEMP 'LifeSwitch/booth') --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - run: npm test
       - run: npm run test:electron
-      - name: Live monitor and certificate pin smoke test
+      - name: Supervised LifeSWITCH against the pinned booth simulator
+        shell: pwsh
+        run: |
+          $env:LIFESWITCH_UPSTREAM = Join-Path $env:RUNNER_TEMP 'LifeSwitch'
+          npm run test:switch-control
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Live monitor and pinned LifeLIGHT runtime
         timeout-minutes: 3
         shell: pwsh
         run: |
@@ -31,6 +59,13 @@ jobs:
             Write-Host 'Installed the temporary loopback test root on the hosted runner.'
             $env:LPS_TEST_OS_TRUSTED_PIN = '1'
             npm run test:monitor
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $env:Path = (Join-Path $env:ProgramFiles 'Git/usr/bin') + ';' + $env:Path
+            $env:LIFELIGHT_UPSTREAM = Join-Path $env:RUNNER_TEMP 'LifeLight'
+            $env:LIFELIGHT_SHARED_SRC = Join-Path $env:GITHUB_WORKSPACE 'src'
+            $env:LIFELIGHT_TRUSTED_ROTATION_CERT = Join-Path $env:GITHUB_WORKSPACE 'scripts/alternate-cert.pem'
+            $env:LIFELIGHT_TRUSTED_ROTATION_KEY = Join-Path $env:GITHUB_WORKSPACE 'scripts/alternate-key.pem'
+            & ./node_modules/.bin/electron.cmd ./src/modules/light/runtime-check.cjs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             $store.Remove($certificate)
@@ -62,6 +97,21 @@ jobs:
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          try {
+            $wsTest = Join-Path $env:GITHUB_WORKSPACE 'scripts/installed-ws.cjs'
+            $archive = Join-Path $installDir 'resources/app.asar'
+            $program = Join-Path $installDir 'Life Production Suite.exe'
+            $arguments = '"{0}" "{1}"' -f $wsTest, $archive
+            $ws = Start-Process $program -ArgumentList $arguments -Wait -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'installed-ws.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'installed-ws-error.log')
+            Get-Content (Join-Path $env:RUNNER_TEMP 'installed-ws.log')
+            if ($ws.ExitCode -ne 0) {
+              Get-Content (Join-Path $env:RUNNER_TEMP 'installed-ws-error.log')
+              throw "Installed WebSocket smoke exited with $($ws.ExitCode)"
+            }
+          } finally {
+            Remove-Item Env:ELECTRON_RUN_AS_NODE
+          }
           $hash = (Get-FileHash -Algorithm SHA256 $installer.FullName).Hash.ToLower()
           "$hash  $($installer.Name)" | Set-Content (Join-Path $installer.Directory 'SHA256SUMS.txt') -Encoding ascii
       - uses: actions/upload-artifact@v4
@@ -72,3 +122,28 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+
+  publish-preview:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref_name == 'integration/phase-2'
+    needs: preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LifeProductionSuite-Windows-x64-unsigned-preview-${{ github.sha }}
+          path: release-assets
+      - name: Publish the verified preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+-preview[.][0-9]+$ ]]
+          name="LifeProductionSuite-${version}-Windows-x64-Setup.exe"
+          cd release-assets
+          tr -d '\r' < SHA256SUMS.txt | sha256sum --check
+          gh release create "v${version}" "$name" SHA256SUMS.txt --target "$GITHUB_SHA" --title "Life Production Suite ${version} · Windows preview" --prerelease --notes "Unsigned Windows x64 preview for simulator use and controlled live monitoring. The suite's live monitor registry keeps equipment commands locked. Windows CI tested and installed this build. See docs/BUILD.md for the operator checklist."

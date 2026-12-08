@@ -1,6 +1,6 @@
 # Windows simulator and live monitor preview
 
-Life Production Suite 0.1.0-preview.3 starts in **Simulator** mode for a fresh profile. **Live monitor** connects to operator-approved hosts while keeping equipment control locked. The two modes use the same workspace layouts and separate connection behavior. Changing mode restarts the suite.
+Life Production Suite 0.2.0-preview.1 starts in **Simulator** mode for a fresh profile. **Live monitor** connects to operator-approved hosts while keeping equipment control locked. The two modes use the same workspace layouts and separate connection behavior. Changing mode restarts the suite.
 
 ## Build and verify
 
@@ -15,7 +15,7 @@ npm run dist:win
 npm run verify:package
 ```
 
-Run Electron tests on Windows with a desktop session or Linux with an X display. Both smoke tests use temporary settings and respond to native test confirmation prompts. The live monitor test exercises the production adapters against loopback fixtures exclusively. Hosted Windows exercises DPAPI and tests pin rejection against a fixture certificate temporarily trusted on the disposable runner. The Windows workflow additionally performs a silent NSIS install, launches the packaged executable, checks for its native window, closes it and uploads the installer and SHA-256 checksum. Download the ZIP under Artifacts in a successful Windows preview workflow run and extract the setup executable. The installer and executable are unsigned. Windows or organizational policy may prevent installation.
+Run Electron tests on Windows with a desktop session or Linux with an X display. Both smoke tests use temporary settings and respond to native test confirmation prompts. The live monitor test exercises the production adapters against loopback fixtures exclusively. Hosted Windows exercises DPAPI and tests pin rejection against a fixture certificate temporarily trusted on the disposable runner. The Windows workflow additionally performs a silent NSIS install, launches the packaged executable, checks for its native window, closes it and uploads the installer and SHA-256 checksum. Use the direct installer asset on the GitHub preview release when available. A successful Windows build also carries an Actions artifact with the installer and checksum. The installer and executable are unsigned. Windows or organizational policy may prevent installation.
 
 The app identifier and product name match the earlier preview. NSIS installs per user and creates a Start menu entry. The installer leaves Electron's user-data directory in place across upgrades. Existing layout and preset files remain compatible. Legacy detached bounds are read as a fallback. Windows never detach automatically at startup.
 
@@ -47,3 +47,21 @@ LifeSHOW and the Windows LifeSWITCH remote use manual host entry in the audited 
 8. With an approved spare LifeLIGHT host, verify exact origin and authentication, certificate rotation, OS-trusted incorrect pins, cached certificate decisions, storage isolation, redirects and current host request envelopes. Verify observation-only mode, separately armed play/hold/bounded master and blocked editing, blackout, takeover and release. Confirm an in-flight accepted host command may complete after disarm. Keep connection or observation fallback until approved.
 
 Steps 5–8 include the bench gates for a future build with armed live control. This preview supports controlled read-only checks with approved hosts. Use the standalone apps for live control. Routine deployment requires Windows operator acceptance, release signing and approval under the church’s deployment process.
+
+
+## Phase 2 bench and release checks
+
+The Windows workflow uses the exact pinned standalone booth and lighting hosts in loopback simulation. It runs the consolidated simulator and monitor smoke tests, tests supervised LifeSWITCH arming/CUT/AUTO/Lower Thirds and lease handling, then exercises Chromium against the actual LifeLIGHT web console. It checks Windows protected storage and verifies a pin mismatch even when Windows trusts the replacement fixture certificate. The installed Electron executable loads `ws` from its installed `app.asar` and completes a loopback exchange. Fixture credentials and upstream checkouts are disposable.
+
+For local repetitions, set `LIFESWITCH_UPSTREAM` to LifeSwitch `bfbec9380164391feafc9e0c5887ec2cb4111e24` with its booth dependencies installed. Run `npm run test:switch-control`. See [LifeLIGHT runtime validation](../src/modules/light/RUNTIME-VALIDATION.md) for the corresponding pinned lighting harness.
+
+Dispatch **Windows preview build** on `integration/phase-2` with **publish_preview** selected to publish the verified executable and checksum as an unsigned GitHub prerelease. Publishing runs after the Windows test, build, install and packaged WebSocket gates. The suite retains its per-user app ID and settings location. Restart the installed application and confirm layout, pairing and pin persistence during physical acceptance.
+
+## Supervised physical acceptance
+
+1. Confirm booth one-owner behaviour on the isolated service network with the operator at the physical multiview. Use approved fixture access to validate Preview, CUT, AUTO, DSK and lease release, including loss during an in-flight action. Check actual switcher output after an unconfirmed result. The suite never retries the action.
+2. Confirm the exact lighting desk version and account. Verify stage and per-fixture scope, master, hold, blackout, dark output, cue muting and release of overrides on a safe bench. Releasing overrides can raise output. Confirm workstation lock, hide, detach, reboot and reconnect all start disarmed. Verify DPAPI persistence under the intended Windows account.
+3. Validate native confirmation ergonomics, mixed-DPI displays, display removal, sleep/wake, discovery and routed LAN configuration onsite. Stage App and LifeSHOW-specific operator acceptance stay with the lead stream.
+4. Review the working setup before enabling a supervised registry on the appointed bench. This installer exposes the simulator and live-monitor registries. LifeSWITCH's gated supervised adapter and LifeLIGHT's restricted controls are exercised by the test harnesses. LifeLIGHT preview editing and hardware takeover remain disabled pending the [host sequencing gate](../src/modules/light/PREVIEW-SAFETY.md).
+
+Successful tests and packaging establish suitability for simulator use and controlled read-only live monitoring. Physical supervised control and production use require the separate acceptance above.

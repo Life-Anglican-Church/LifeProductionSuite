@@ -1,6 +1,6 @@
 {
   "name": "life-production-suite",
-  "version": "0.1.0-preview.3",
+  "version": "0.2.0-preview.1",
   "private": true,
   "main": "src/main.cjs",
   "scripts": {
@@ -9,7 +9,8 @@
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "test:electron": "electron scripts/electron-smoke.cjs",
     "verify:package": "node scripts/check-package.cjs",
-    "test:monitor": "electron scripts/monitor-smoke.cjs"
+    "test:monitor": "electron scripts/monitor-smoke.cjs",
+    "test:switch-control": "electron scripts/switch-control-smoke.cjs"
   },
   "devDependencies": {
     "electron": "45.6.1",
@@ -24,7 +25,8 @@
     "files": [
       "src/**/*",
       "package.json",
-      "!src/modules/**/HANDOVER.md"
+      "!src/modules/**/HANDOVER.md",
+      "!src/modules/light/runtime-check.cjs"
     ],
     "win": {
       "target": "nsis",

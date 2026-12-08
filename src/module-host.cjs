@@ -1,6 +1,5 @@
 'use strict';
 
-const {WebContentsView} = require('electron');
 const {pathToFileURL} = require('node:url');
 const {allowNavigation} = require('./navigation-policy.cjs');
 
@@ -18,10 +17,11 @@ function deniedNavigation(contents, permit) {
 }
 
 class ModuleHost {
- constructor(window, registry, report = () => {}) {
+ constructor(window, registry, report = () => {}, createView = options => new (require('electron').WebContentsView)(options)) {
   this.window = window;
   this.registry = registry;
   this.report = report;
+  this.createView = createView;
   this.entries = new Map();
   this.closed = false;
  }
@@ -32,13 +32,13 @@ class ModuleHost {
   const spec = this.registry[id];
   if (!spec) return Promise.reject(Error('Unknown module'));
 
-  const view = new WebContentsView({webPreferences: {
+  const view = this.createView({webPreferences: {
    sandbox: true, contextIsolation: true, nodeIntegration: false,
    partition: 'suite-preview-' + id, preload: spec.preload
   }});
   const wc = view.webContents;
   const entry = {view, owner, ready: false, failed: false, removed: false, want: false,
-   epoch: 0, suspension: Promise.resolve(), resume: Promise.resolve()};
+   epoch: 0, mountAbort: new AbortController(), suspension: Promise.resolve(), resume: Promise.resolve()};
   this.entries.set(id, entry);
   this.report(id, 'loading');
   const local = pathToFileURL(spec.entry).href;
@@ -59,12 +59,20 @@ class ModuleHost {
    }
   });
 
-  entry.loading = (async () => {
+  entry.loading = Promise.resolve().then(async () => {
    try {
     view.setVisible(false);
     owner.contentView.addChildView(view);
-    entry.adapter = await spec.create({id, webContents: wc, owner: () => entry.owner});
-    await entry.adapter.mount(view);
+    const signal = entry.mountAbort.signal;
+    entry.adapter = await spec.create({id, webContents: wc, owner: () => entry.owner, signal});
+    if (signal.aborted) entry.adapter.deactivate?.(signal.reason);
+    if (entry.removed || entry.failed || this.closed) throw Error('Module load interrupted');
+    await entry.adapter.mount(view, {signal});
+    if (signal.aborted) {
+     entry.adapter.deactivate?.(signal.reason);
+     await entry.adapter.suspend(signal.reason);
+    }
+    if (entry.removed || entry.failed || this.closed) throw Error('Module load interrupted');
     await wc.loadFile(spec.entry);
     if (entry.removed || entry.failed) throw Error('Module load interrupted');
     entry.ready = true;
@@ -75,7 +83,7 @@ class ModuleHost {
     await this.cleanup(entry).catch(() => {});
     throw Error('Module could not be loaded');
    }
-  })();
+  });
   return entry.loading;
  }
 
@@ -94,7 +102,7 @@ class ModuleHost {
 
  show(id, bounds) {
   const entry = this.entries.get(id);
-  if (this.closed || !entry?.ready || entry.failed || entry.removed) return;
+  if (this.closed || !entry?.ready || entry.failed || entry.removed || entry.moving) return;
   if (!entry.bounds || ['x', 'y', 'width', 'height'].some(key => entry.bounds[key] !== bounds[key])) {
    entry.view.setBounds(bounds);
    entry.bounds = bounds;
@@ -102,26 +110,48 @@ class ModuleHost {
   if (entry.want) return entry.resume;
   entry.want = true;
   const epoch = ++entry.epoch;
-  const current = () => epoch === entry.epoch && !this.closed && !entry.failed && !entry.removed;
+  const controller = new AbortController();
+  entry.resumeAbort = controller;
+  const current = () => epoch === entry.epoch && !controller.signal.aborted && !this.closed && !entry.failed && !entry.removed;
   entry.resume = Promise.all([entry.resume, entry.suspension]).then(async () => {
    if (!current()) return;
-   await entry.adapter.resume();
+   try { await entry.adapter.resume({signal: controller.signal}); }
+   finally {
+    if (!current()) {
+     // Even an adapter that completed after cancellation must leave control inactive.
+     this.deactivate(id, entry, controller.signal.reason ?? 'resume-interrupted');
+     await entry.suspension.catch(() => {});
+     try { await entry.adapter.suspend(controller.signal.reason ?? 'resume-interrupted'); }
+     catch { this.fail(id, entry, 'resume-cleanup-failed'); }
+    }
+   }
    if (current()) entry.view.setVisible(true);
-  }).catch(() => this.fail(id, entry, 'resume-failed'));
+  }).catch(() => {
+   if (current()) this.fail(id, entry, 'resume-failed');
+  });
   return entry.resume;
+ }
+
+ deactivate(id, entry, reason) {
+  try { entry.adapter?.deactivate?.(reason); }
+  catch {
+   entry.failed = true;
+   this.report(id, 'failed');
+  }
  }
 
  hide(id, reason = 'hidden') {
   const entry = this.entries.get(id);
   if (!entry) return;
-  // Revoke control synchronously, even during a pending mount or resume.
-  try { entry.adapter?.deactivate?.(reason); }
-  catch { entry.failed = true; this.report(id, 'failed'); }
-  if (!entry.want) return entry.suspension;
-  entry.epoch++;
+  const wanted = entry.want;
   entry.want = false;
+  if (wanted) entry.epoch++;
+  entry.resumeAbort?.abort(reason);
+  if (!entry.ready) entry.mountAbort.abort(reason);
+  this.deactivate(id, entry, reason);
+  if (!wanted) return entry.suspension;
   if (!entry.view.webContents.isDestroyed()) entry.view.setVisible(false);
-  // Call suspend now so adapters revoke control before awaiting network cleanup.
+  // Adapters without a separate hook may still revoke in the synchronous part of suspend.
   try { entry.suspension = Promise.resolve(entry.adapter.suspend(reason)); }
   catch (error) { entry.suspension = Promise.reject(error); }
   return entry.suspension;
@@ -129,22 +159,26 @@ class ModuleHost {
 
  async transfer(id, target) {
   const entry = this.entries.get(id);
-  if (this.closed || !entry || (!entry.ready && !entry.failed) || target.isDestroyed()) throw Error('Module unavailable');
-  await this.hide(id, 'window-transfer');
-  if (this.closed || entry.removed || target.isDestroyed()) throw Error('Transfer cancelled');
-  const previous = entry.owner;
-  if (previous === target) return;
-  if (entry.view.webContents.isDestroyed() && entry.ready && !entry.failed) throw Error('Module view was destroyed');
-  if (!entry.view.webContents.isDestroyed()) {
-   if (!previous.isDestroyed()) previous.contentView.removeChildView(entry.view);
-   try { target.contentView.addChildView(entry.view); }
-   catch (error) {
-    if (!previous.isDestroyed()) previous.contentView.addChildView(entry.view);
-    throw error;
+  if (this.closed || !entry || entry.moving || (!entry.ready && !entry.failed) || target.isDestroyed()) throw Error('Module unavailable');
+  entry.moving = true;
+  try {
+   await this.hide(id, 'window-transfer');
+   await entry.resume;
+   if (this.closed || entry.removed || target.isDestroyed()) throw Error('Transfer cancelled');
+   const previous = entry.owner;
+   if (previous === target) return;
+   if (entry.view.webContents.isDestroyed() && entry.ready && !entry.failed) throw Error('Module view was destroyed');
+   if (!entry.view.webContents.isDestroyed()) {
+    if (!previous.isDestroyed()) previous.contentView.removeChildView(entry.view);
+    try { target.contentView.addChildView(entry.view); }
+    catch (error) {
+     if (!previous.isDestroyed()) previous.contentView.addChildView(entry.view);
+     throw error;
+    }
    }
-  }
-  entry.owner = target;
-  entry.bounds = null;
+   entry.owner = target;
+   entry.bounds = null;
+  } finally { entry.moving = false; }
  }
 
  suspendAll(reason) {

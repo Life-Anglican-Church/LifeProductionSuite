@@ -39,6 +39,7 @@ async function start() {
  const positions = Object.assign(Object.create(null), read(path.join(root, 'detached-bounds.json')), read(boundsFile));
  const preferencesFile = path.join(root, 'connections.json');
  const preferences = normalizeConnections(read(preferencesFile));
+ const openSetup = process.argv.includes('--open-suite-connections');
  const operation = preferences.mode === 'monitor' ? 'Live Monitor Preview' : 'Simulator Preview';
  const registry = createRegistry({mode: preferences.mode, enabled: id => preferences.enabled[id]});
  const win = new BrowserWindow({width: 1440, height: 900, minWidth: 760, minHeight: 500, show: false,
@@ -198,6 +199,12 @@ async function start() {
     }catch{throw Error(action==='qr'?'No valid booth pairing QR was found. Use a PNG screenshot from Pair a device.':'Unable to decrypt a pairing. Select the standalone remote-settings.json from this Windows account.');}
    }else if(action!=='configure')throw Error('Unsupported connection action.');
    if(!current())throw Error('Connection task cancelled.');
+   if(id==='switch'&&(action==='qr'||action==='import')){
+    const answer=await dialog.showMessageBox(browser,{type:'question',title:'Confirm booth pairing',
+     message:'Use the pairing for '+value.host+'?',detail:'The suite will test and save this pairing for Live monitor.',
+     buttons:['Cancel','Test and save'],defaultId:0,cancelId:0});
+    if(answer.response!==1||!current())return {ok:false,message:'Pairing cancelled.'};
+   }
    const message=await manager.configure(value,browser);
    if(!current())throw Error('Connection task cancelled.');
    enableConnection(id,true);
@@ -221,7 +228,7 @@ async function start() {
    buttons:['Cancel','Restart'],defaultId:0,cancelId:0});
   if(result.response!==1||browser.isDestroyed()||closing||lifecycle.blocks.size||connectionTask)return;
   write(preferencesFile,{...preferences, mode:next});
-  app.relaunch();
+  app.relaunch({args:[...process.argv.slice(1).filter(argument=>argument!=='--open-suite-connections'),'--open-suite-connections']});
   app.quit();
  }
  const channels = [];
@@ -296,9 +303,9 @@ async function start() {
   return () => emitter.removeListener(name, callback);
  };
  const unsubscribe = [
-  listen(powerMonitor, 'lock-screen', () => {connectionsWindow?.destroy();void lifecycle.block('locked');}),
+  listen(powerMonitor, 'lock-screen', () => {void lifecycle.block('locked');connectionsWindow?.destroy();}),
   listen(powerMonitor, 'unlock-screen', () => void lifecycle.unblock('locked')),
-  listen(powerMonitor, 'suspend', () => {connectionsWindow?.destroy();void lifecycle.block('suspended');}),
+  listen(powerMonitor, 'suspend', () => {void lifecycle.block('suspended');connectionsWindow?.destroy();}),
   listen(powerMonitor, 'resume', () => void lifecycle.unblock('suspended')),
   listen(powerMonitor, 'shutdown', () => void shutdown()),
   listen(screen, 'display-removed', () => detached.rehome()),
@@ -322,8 +329,9 @@ async function start() {
  });
  function shutdown() {
   if (closing) return closing;
+  const suspended = lifecycle.close();
   connectionsWindow?.destroy();
-  closing = lifecycle.close().finally(async () => {
+  closing = suspended.finally(async () => {
    await Promise.allSettled(transfers.values());
    await detached.close();
   }).finally(() => {
@@ -346,7 +354,10 @@ async function start() {
   event.preventDefault();
   void shutdown().finally(() => app.quit());
  });
- win.once('ready-to-show', () => win.show());
+ win.once('ready-to-show', () => {
+  win.show();
+  if(openSetup)void openConnections().catch(()=>{});
+ });
  await win.loadFile(shellFile);
  return {win, host, detached, lifecycle, shutdown};
 }

@@ -14,3 +14,10 @@ main section{padding:0;overflow:hidden}
  header{height:auto;min-height:54px;flex-wrap:wrap;gap:6px 12px;padding-block:6px}
  header nav{flex-wrap:wrap}
 }
+
+.workspace-brand{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#operation-mode{font-size:11px;font-weight:700;letter-spacing:.035em;padding:4px 7px;border:1px solid #4d586b;border-radius:5px;color:#dce5f4;background:#283146}
+#operation-mode[data-mode="monitor"]{color:#ccfff7;background:#244545;border-color:#447c77}
+.connections-primary{color:#f7f9ff;background:#344b73;border-color:#627dab}
+.connections-primary:hover,.connections-primary:focus-visible{background:#415d8c}
+#status:empty{display:none}

@@ -7,17 +7,20 @@ const {request}=require('./transport.cjs');
 const {createStorage}=require('./storage.cjs');
 const {randomUUID}=require('node:crypto');
 const {boothPairing}=require('../../connections.cjs');
-function create({webContents},deps={}){
- const {ipcMain,app,safeStorage}=require('electron');
+function create({webContents,owner},deps={}){
+ const {ipcMain,app,safeStorage,dialog}=require('electron');
  const storage=deps.storage||createStorage(app.getPath('userData'),safeStorage);
  const requestBooth=deps.request||request;
+ const supervised=deps.supervised===true&&!deps.monitorOnly&&!deps.simulator;
+ const monitorOnly=!(supervised||deps.simulator);
+ let confirming=false;
  const transport=(host,code,session,action,body,options)=>{
-  if(deps.monitorOnly&&action!=='state')throw Error('Booth control locked');
+  if(monitorOnly&&action!=='state')throw Error('Booth control locked');
   return requestBooth(host,code,session,action,body,options);
  };
  const enabled=()=>deps.enabled?.()??true;
  let probe, visible=false;
- const engine=new SwitchEngine(transport,view=>{if(!webContents.isDestroyed()&&!webContents.isCrashed()&&!webContents.mainFrame?.detached)webContents.send('switch:view',{...view,monitorOnly:!!deps.monitorOnly,enabled:enabled()});});
+ const engine=new SwitchEngine(transport,view=>{if(!webContents.isDestroyed()&&!webContents.isCrashed()&&!webContents.mainFrame?.detached)webContents.send('switch:view',{...view,monitorOnly,supervised,enabled:enabled()});});
  engine.simulator=!!deps.simulator;
  const saved=storage.load();if(saved){engine.host=saved.host;engine.token=saved.token;}
  const channels=[];let mounted=false,disposed=false;
@@ -27,9 +30,24 @@ function create({webContents},deps={}){
  });channels.push(channel);}
  return {
   async mount(){if(mounted||disposed)return;mounted=true;
-   handle('snapshot',()=>({...engine.snapshot(),monitorOnly:!!deps.monitorOnly,enabled:enabled()}));
-   handle('pair',async(host,code)=>{if(deps.simulator||deps.monitorOnly||!engine.active)throw Error('Module inactive');await engine.pair(host,code);return storage.save(engine.host,engine.token);});
-   handle('command',(action,source)=>!deps.monitorOnly&&engine.command(action,source));
+   handle('snapshot',()=>({...engine.snapshot(),monitorOnly,supervised,enabled:enabled()}));
+   handle('pair',async(host,code)=>{if(!supervised||!engine.active)throw Error('Module inactive');await engine.pair(host,code);return storage.save(engine.host,engine.token);});
+   handle('command',async(action,source)=>{
+    if(monitorOnly||!visible||!enabled())return false;
+    if(action!=='arm'||!supervised)return engine.command(action,source);
+    if(confirming||!engine.state||engine.snapshot().waiting||engine.armed)return false;
+    const before=engine.epoch;
+    const parent=owner?.();
+    if(parent?.isDestroyed())return false;
+    const options={type:'warning',title:'LifeSWITCH · Supervised control',message:'Arm booth controls?',
+     detail:'Confirm the booth operator is ready and verify Preview and Program on the multiview.',
+     buttons:['Cancel','Arm controls'],defaultId:0,cancelId:0};
+    confirming=true;
+    try{
+     const answer=parent?await dialog.showMessageBox(parent,options):await dialog.showMessageBox(options);
+     return answer.response===1&&visible&&enabled()&&!disposed&&before===engine.epoch&&await engine.command('arm');
+    }finally{confirming=false;}
+   });
    handle('disarm',()=>engine.disarm());
   },
   connections:{
@@ -55,7 +73,8 @@ function create({webContents},deps={}){
     else if(visible){await engine.resume();await engine.refresh();}
    }
   },
-  async resume(){visible=true;if(!disposed&&enabled())await engine.resume();},
+  async resume(options){visible=true;if(!disposed&&enabled())await engine.resume(options);},
+  deactivate(){if(visible){visible=false;probe?.abort();void engine.deactivate().catch(()=>{});}},
   async suspend(){visible=false;probe?.abort();await engine.suspend();},
   async dispose(){if(disposed)return;disposed=true;probe?.abort();for(const c of channels)ipcMain.removeHandler(c);await engine.suspend();}
  };

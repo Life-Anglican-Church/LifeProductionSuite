@@ -27,6 +27,8 @@ function render() {
  document.querySelector('#mode').textContent = live ? 'Live monitor preview · Equipment control locked' : 'Simulator · Sample equipment and training controls';
  document.querySelector('#switch-mode').textContent = live ? 'Switch to simulator…' : 'Switch to live monitor…';
  document.querySelector('nav').hidden = !live;
+ document.querySelector('#simulator-help').hidden = live;
+ document.querySelector('#switch-mode').disabled = busy;
  select(selected);
  for (const [id, status] of Object.entries(data.modules)) {
   const panel = document.getElementById(id);
@@ -59,6 +61,7 @@ async function refresh() {
 async function run(id, action, payload) {
  if (busy) return;
  busy = true;
+ render();
  notice.textContent = action === 'discover' ? 'Looking for LifeLIGHT hosts…' : 'Checking connection…';
  try {
   const result = await api.run(id, action, payload);

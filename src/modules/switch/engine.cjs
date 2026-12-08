@@ -14,32 +14,47 @@ class SwitchEngine {
   if(this.pairing)throw Error('Pairing already in progress');this.pairing=true;
   try{const release=this.disarm();const epoch=this.epoch;await release;if(epoch!==this.epoch)throw Error('Pairing cancelled');if(this.uncertain)throw Error('Previous session release unconfirmed');this.host=host.trim();this.token=token.trim().toLowerCase();this.state=null;this.message='';}finally{this.pairing=false;this.emit();}await this.refresh();
  }
- async disarm(){
+ async disarm({retryUncertain=true}={}){
   const host=this.host,token=this.token,id=this.session,pending=this.pending,release=this.armed||!!pending;
   this.releasing++;
-  this.epoch++;this.session=randomUUID();this.armed=false;this.state=null;this.pending=null;this.emit();
+  this.epoch++;this.pollAbort?.abort();this.session=randomUUID();this.armed=false;this.state=null;this.pending=null;this.emit();
   const previous=this.release;
-  this.release=(async()=>{await previous;const target=this.uncertain||(release&&host&&token?{host,token,id}:null);if(!target)return;
+  this.release=(async()=>{await previous;const target=(retryUncertain&&this.uncertain)||(release&&host&&token?{host,token,id}:null);if(!target)return;
    // Wait for an in-flight arm/command before releasing its session.
    if(pending)await pending.catch(()=>{});
    try{const reply=await this.request(target.host,target.token,target.id,'disarm',{});if(reply?.ok!==true)throw Error('Release not acknowledged');if(this.uncertain)this.message='';this.uncertain=null;}catch{this.uncertain=target;this.message='Remote disarm unconfirmed. Check booth.';this.emit();}
   })();
   try{await this.release;}finally{this.releasing--;this.emit();}
  }
- async resume(){if(this.active)return;const epoch=this.epoch;await this.release;if(this.active||epoch!==this.epoch)return;this.active=true;this.timer=setInterval(()=>void this.refresh(),850);void this.refresh();}
- async suspend(){this.active=false;clearInterval(this.timer);this.timer=null;await this.disarm();}
+ async resume({signal}={}){
+  if(this.active||signal?.aborted)return;
+  const epoch=this.epoch;await this.release;
+  if(this.active||signal?.aborted||epoch!==this.epoch)return;
+  this.suspension=null;
+  this.active=true;this.timer=setInterval(()=>void this.refresh(),850);void this.refresh();
+ }
+ deactivate(){
+  this.active=false;clearInterval(this.timer);this.timer=null;
+  // Invalidate both a scheduled send and a resume waiting on the previous lease release.
+  this.epoch++;
+  return this.suspension??=this.disarm({retryUncertain:false});
+ }
+ async suspend(){await this.deactivate();}
  async refresh(){
   if(!this.active||!this.host||!this.token||this.poll||this.pending||this.releasing||this.pairing)return;
   const epoch=this.epoch,id=this.session,host=this.host,token=this.token;
-  const task=Promise.resolve().then(()=>this.active&&epoch===this.epoch?this.request(host,token,id,'state'):null);this.poll=task;
+  const controller=new AbortController();
+  const task=Promise.resolve().then(()=>this.active&&epoch===this.epoch?this.request(host,token,id,'state',undefined,{signal:controller.signal}):null);
+  this.poll=task;this.pollAbort=controller;
   try{
    const reply=await task;if(!reply||epoch!==this.epoch||!this.active)return;
    const s=reply.state;
    if(s&&(!Array.isArray(s.inputs)||s.inputs.some(i=>!i||!Number.isInteger(i.id)||typeof i.name!=='string')||!Number.isInteger(s.preview)||!Number.isInteger(s.program)||typeof s.dsk!=='boolean'||typeof s.transitioning!=='boolean'))throw Error('Invalid booth state');
    this.state=s?{inputs:s.inputs.map(i=>({id:i.id,name:i.name.slice(0,120)})),preview:s.preview,program:s.program,dsk:s.dsk,transitioning:s.transitioning}:null;this.busy=!!reply.busy;this.simulator=!!reply.simulator;
+   if(this.message==='Booth unavailable')this.message='';
    if(this.armed&&(!s||!reply.armed)){this.message='Live control ended';await this.disarm();}
   }catch{if(epoch===this.epoch){this.message='Booth unavailable';await this.disarm();}}
-  finally{if(this.poll===task)this.poll=null;this.emit();}
+  finally{if(this.poll===task){this.poll=null;this.pollAbort=null;}this.emit();}
  }
  async command(action,source){
   if(!this.active||!this.state||this.busy||this.pending||this.releasing||this.pairing||this.uncertain||(!this.armed&&action!=='arm'))return false;
